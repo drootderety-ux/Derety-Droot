@@ -25,7 +25,7 @@ import { useAsyncData } from "@/hooks/use-async-data";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { api, ApiClientError } from "@/lib/api-client";
 import { formatUsd, type ClientDetailResponse, type ClientDto, type ClientListResponse } from "@/lib/directory-types";
-import { en } from "@/lib/i18n/en";
+import { useLocale } from "@/components/locale-provider";
 import { ClientFormDialog } from "./client-form-dialog";
 
 type SortKey = "name" | "createdAt";
@@ -41,12 +41,13 @@ function ClientsSkeleton() {
 }
 
 function ErrorState({ error, onRetry }: { error: ApiClientError; onRetry: () => void }) {
+  const { t } = useLocale();
   return (
     <Card>
       <CardContent className="flex flex-col items-start gap-3 p-6">
         <p className="text-sm text-destructive">{error.message}</p>
         <Button variant="outline" className="h-11" onClick={onRetry}>
-          {en.common.retry}
+          {t.common.retry}
         </Button>
       </CardContent>
     </Card>
@@ -54,15 +55,16 @@ function ErrorState({ error, onRetry }: { error: ApiClientError; onRetry: () => 
 }
 
 function EmptyState({ searchQuery, onAdd }: { searchQuery: string; onAdd: () => void }) {
+  const { t } = useLocale();
   const isSearch = searchQuery.length > 0;
   return (
     <Card>
       <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
         <UserRound className="h-10 w-10 text-muted-foreground" aria-hidden />
-        <p className="font-medium">{isSearch ? en.clients.emptySearch : en.clients.empty}</p>
+        <p className="font-medium">{isSearch ? t.clients.emptySearch : t.clients.empty}</p>
         {!isSearch && (
           <Button className="h-11" onClick={onAdd}>
-            <Plus className="h-4 w-4" aria-hidden /> {en.clients.addFirst}
+            <Plus className="h-4 w-4" aria-hidden /> {t.clients.addFirst}
           </Button>
         )}
       </CardContent>
@@ -81,6 +83,7 @@ function ClientRow({
   onEdit: () => void;
   onDeleted: () => void;
 }) {
+  const { t } = useLocale();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -92,7 +95,7 @@ function ClientRow({
       await api.delete(`/api/clients/${client.id}`);
       onDeleted();
     } catch (error) {
-      setDeleteError(error instanceof ApiClientError ? error.message : en.errors.generic);
+      setDeleteError(error instanceof ApiClientError ? error.message : t.errors.generic);
     } finally {
       setDeleting(false);
     }
@@ -124,10 +127,10 @@ function ClientRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem className="h-11" onClick={onEdit}>
-              <Pencil className="h-4 w-4" aria-hidden /> {en.common.edit}
+              <Pencil className="h-4 w-4" aria-hidden /> {t.common.edit}
             </DropdownMenuItem>
             <DropdownMenuItem className="h-11 text-destructive" onClick={() => setConfirmOpen(true)}>
-              <Trash2 className="h-4 w-4" aria-hidden /> {en.common.delete}
+              <Trash2 className="h-4 w-4" aria-hidden /> {t.common.delete}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -136,16 +139,16 @@ function ClientRow({
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{en.common.delete}?</DialogTitle>
-            <DialogDescription>{en.clients.deleteConfirm}</DialogDescription>
+            <DialogTitle>{t.common.delete}?</DialogTitle>
+            <DialogDescription>{t.clients.deleteConfirm}</DialogDescription>
           </DialogHeader>
           {deleteError && <p className="text-sm text-destructive">{deleteError}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" className="h-11" onClick={() => setConfirmOpen(false)}>
-              {en.common.cancel}
+              {t.common.cancel}
             </Button>
             <Button variant="destructive" className="h-11" onClick={handleDelete} disabled={deleting}>
-              {deleting ? en.common.loading : en.common.delete}
+              {deleting ? t.common.loading : t.common.delete}
             </Button>
           </div>
         </DialogContent>
@@ -161,6 +164,7 @@ function ClientDetailDialog({
   clientId: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useLocale();
   const detail = useAsyncData<ClientDetailResponse>(
     () => (clientId ? api.get<ClientDetailResponse>(`/api/clients/${clientId}`) : Promise.reject(new Error("no client"))),
     [clientId]
@@ -170,7 +174,7 @@ function ClientDetailDialog({
     <Dialog open={Boolean(clientId)} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{detail.data?.client.name ?? en.common.loading}</DialogTitle>
+          <DialogTitle>{detail.data?.client.name ?? t.common.loading}</DialogTitle>
         </DialogHeader>
         {detail.loading && (
           <div className="space-y-2" aria-hidden>
@@ -184,39 +188,39 @@ function ClientDetailDialog({
             <dl className="space-y-1 text-sm">
               {detail.data.client.email && (
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted-foreground">{en.clients.email}</dt>
+                  <dt className="text-muted-foreground">{t.clients.email}</dt>
                   <dd>{detail.data.client.email}</dd>
                 </div>
               )}
               {detail.data.client.phone && (
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted-foreground">{en.clients.phone}</dt>
+                  <dt className="text-muted-foreground">{t.clients.phone}</dt>
                   <dd>{detail.data.client.phone}</dd>
                 </div>
               )}
               {detail.data.client.address && (
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted-foreground">{en.clients.address}</dt>
+                  <dt className="text-muted-foreground">{t.clients.address}</dt>
                   <dd className="text-right">{detail.data.client.address}</dd>
                 </div>
               )}
               {detail.data.client.taxId && (
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted-foreground">{en.clients.taxId}</dt>
+                  <dt className="text-muted-foreground">{t.clients.taxId}</dt>
                   <dd>{detail.data.client.taxId}</dd>
                 </div>
               )}
             </dl>
 
             <div className="flex items-center justify-between rounded-md bg-muted p-3 text-sm">
-              <span className="text-muted-foreground">{en.clients.approvedTotal}</span>
+              <span className="text-muted-foreground">{t.clients.approvedTotal}</span>
               <span className="font-semibold">{formatUsd(detail.data.approvedTotal)}</span>
             </div>
 
             <div>
-              <p className="mb-2 text-sm font-medium">{en.clients.documents}</p>
+              <p className="mb-2 text-sm font-medium">{t.clients.documents}</p>
               {detail.data.quotes.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{en.clients.noDocuments}</p>
+                <p className="text-sm text-muted-foreground">{t.clients.noDocuments}</p>
               ) : (
                 <ul className="divide-y rounded-md border">
                   {detail.data.quotes.map((quote) => (
@@ -246,6 +250,7 @@ function ClientDetailDialog({
 }
 
 export function ClientsView() {
+  const { t } = useLocale();
   const [searchInput, setSearchInput] = useState("");
   const [sort, setSort] = useState<SortKey>("name");
   const search = useDebouncedValue(searchInput, 300);
@@ -268,11 +273,11 @@ export function ClientsView() {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{en.clients.title}</h1>
-          <p className="text-sm text-muted-foreground">{en.clients.subtitle}</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t.clients.title}</h1>
+          <p className="text-sm text-muted-foreground">{t.clients.subtitle}</p>
         </div>
         <Button className="h-11" onClick={() => setAddOpen(true)}>
-          <Plus className="h-4 w-4" aria-hidden /> {en.clients.addClient}
+          <Plus className="h-4 w-4" aria-hidden /> {t.clients.addClient}
         </Button>
       </div>
 
@@ -280,10 +285,10 @@ export function ClientsView() {
         <Input
           type="search"
           className="h-11"
-          placeholder={en.clients.searchPlaceholder}
+          placeholder={t.clients.searchPlaceholder}
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
-          aria-label={en.common.search}
+          aria-label={t.common.search}
         />
         <div className="flex gap-2">
           <Button
@@ -291,14 +296,14 @@ export function ClientsView() {
             className="h-11"
             onClick={() => setSort("name")}
           >
-            {en.clients.sortName}
+            {t.clients.sortName}
           </Button>
           <Button
             variant={sort === "createdAt" ? "secondary" : "ghost"}
             className="h-11"
             onClick={() => setSort("createdAt")}
           >
-            {en.clients.sortNewest}
+            {t.clients.sortNewest}
           </Button>
         </div>
       </div>

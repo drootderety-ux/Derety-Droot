@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAsyncData } from "@/hooks/use-async-data";
 import { api } from "@/lib/api-client";
+import { useLocale } from "@/components/locale-provider";
 
 interface AdminPayment {
   id: string;
@@ -37,6 +38,7 @@ function formatDate(iso: string): string {
 }
 
 export function PaymentsTab() {
+  const { t } = useLocale();
   const [provider, setProvider] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
@@ -59,11 +61,11 @@ export function PaymentsTab() {
             setProvider(event.target.value);
             setPage(1);
           }}
-          aria-label="Filter by provider"
+          aria-label={t.admin.filterProvider}
         >
           {PROVIDERS.map((value) => (
             <option key={value || "all"} value={value}>
-              {value === "" ? "All providers" : value}
+              {value === "" ? t.admin.allProviders : value}
             </option>
           ))}
         </select>
@@ -74,17 +76,17 @@ export function PaymentsTab() {
             setStatus(event.target.value);
             setPage(1);
           }}
-          aria-label="Filter by status"
+          aria-label={t.admin.filterStatus}
         >
           {STATUSES.map((value) => (
             <option key={value || "all"} value={value}>
-              {value === "" ? "All statuses" : value}
+              {value === "" ? t.admin.allStatuses : value}
             </option>
           ))}
         </select>
         {data ? (
           <span className="text-sm text-muted-foreground">
-            Collected in {data.monthSummary.period}: ${(data.monthSummary.collectedCents / 100).toFixed(2)}
+            {t.admin.collectedIn(data.monthSummary.period, `${(data.monthSummary.collectedCents / 100).toFixed(2)}`)}
           </span>
         ) : null}
       </div>
@@ -100,25 +102,25 @@ export function PaymentsTab() {
           <CardContent className="flex flex-col items-start gap-3 p-6">
             <p className="text-sm text-destructive">{error.message}</p>
             <Button variant="outline" onClick={reload}>
-              Retry
+              {t.common.retry}
             </Button>
           </CardContent>
         </Card>
       ) : data && data.payments.length === 0 ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">No payments match these filters.</CardContent>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">{t.admin.noPaymentsMatch}</CardContent>
         </Card>
       ) : data ? (
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-2 font-medium">Date</th>
-                <th className="px-4 py-2 font-medium">User</th>
-                <th className="px-4 py-2 font-medium">Plan</th>
-                <th className="px-4 py-2 font-medium">Amount</th>
-                <th className="px-4 py-2 font-medium">Status</th>
-                <th className="px-4 py-2 font-medium">Provider</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colDate}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colUser}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colPlan}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colAmount}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colStatus}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colProvider}</th>
               </tr>
             </thead>
             <tbody>
@@ -142,13 +144,13 @@ export function PaymentsTab() {
       {data && data.pages > 1 ? (
         <div className="flex items-center justify-end gap-3 text-sm">
           <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-            Previous
+            {t.admin.previous}
           </Button>
           <span className="tabular-nums">
             {page} / {data.pages}
           </span>
           <Button variant="outline" size="sm" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>
-            Next
+            {t.admin.next}
           </Button>
         </div>
       ) : null}

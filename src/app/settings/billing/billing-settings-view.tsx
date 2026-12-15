@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAsyncData } from "@/hooks/use-async-data";
 import { api, ApiClientError } from "@/lib/api-client";
+import { useLocale } from "@/components/locale-provider";
 import { CheckCircle2 } from "lucide-react";
 
 interface BillingHistoryResponse {
@@ -70,6 +71,7 @@ function BillingSkeleton() {
 }
 
 export function BillingSettingsView() {
+  const { t } = useLocale();
   const { data, error, loading, reload } = useAsyncData<BillingHistoryResponse>(
     () => api.get<BillingHistoryResponse>("/api/billing/history"),
     []
@@ -78,7 +80,7 @@ export function BillingSettingsView() {
   if (loading) {
     return (
       <main className="container mx-auto max-w-3xl px-4 py-8">
-        <h1 className="mb-6 text-2xl font-bold tracking-tight">Billing</h1>
+        <h1 className="mb-6 text-2xl font-bold tracking-tight">{t.billing.title}</h1>
         <BillingSkeleton />
       </main>
     );
@@ -87,12 +89,12 @@ export function BillingSettingsView() {
   if (error || !data) {
     return (
       <main className="container mx-auto max-w-3xl px-4 py-8">
-        <h1 className="mb-6 text-2xl font-bold tracking-tight">Billing</h1>
+        <h1 className="mb-6 text-2xl font-bold tracking-tight">{t.billing.title}</h1>
         <Card>
           <CardContent className="flex flex-col items-start gap-3 p-6">
-            <p className="text-sm text-destructive">{error?.message ?? "Something went wrong."}</p>
+            <p className="text-sm text-destructive">{error?.message ?? t.errors.generic}</p>
             <Button variant="outline" onClick={reload}>
-              Retry
+              {t.common.retry}
             </Button>
           </CardContent>
         </Card>
@@ -104,7 +106,7 @@ export function BillingSettingsView() {
 
   return (
     <main className="container mx-auto max-w-3xl px-4 py-8">
-      <h1 className="mb-6 text-2xl font-bold tracking-tight">Billing</h1>
+      <h1 className="mb-6 text-2xl font-bold tracking-tight">{t.billing.title}</h1>
 
       <Card className="mb-6">
         <CardContent className="space-y-3 p-6">
@@ -112,37 +114,34 @@ export function BillingSettingsView() {
             <>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-green-600" aria-hidden />
-                <p className="font-medium">Pro is active — {data.pro.daysRemaining} day{data.pro.daysRemaining === 1 ? "" : "s"} remaining</p>
+                <p className="font-medium">{t.billing.proActive(data.pro.daysRemaining)}</p>
               </div>
-              <p className="text-sm text-muted-foreground">
-                Valid until {data.pro.proUntil ? formatDate(data.pro.proUntil) : "—"}. One-time payment: buy again any time and
-                the periods stack, nothing renews automatically.
-              </p>
+              <p className="text-sm text-muted-foreground">{t.billing.proUntil(data.pro.proUntil ? formatDate(data.pro.proUntil) : "—")}</p>
             </>
           ) : (
             <>
-              <p className="font-medium">You are on the Free plan</p>
-              <p className="text-sm text-muted-foreground">Upgrade for unlimited documents, no watermark, and view notifications.</p>
+              <p className="font-medium">{t.billing.freePlan}</p>
+              <p className="text-sm text-muted-foreground">{t.billing.freeHint}</p>
             </>
           )}
           <div className="flex flex-wrap gap-2">
             <Button asChild>
-              <Link href={isPro ? `/checkout?plan=PRO_MONTHLY` : "/pricing"}>{isPro ? "Renew / buy again" : "See plans"}</Link>
+              <Link href={isPro ? `/checkout?plan=PRO_MONTHLY` : "/pricing"}>{isPro ? t.billing.renew : t.billing.seePlans}</Link>
             </Button>
             {!isPro ? (
               <Button variant="outline" asChild>
-                <Link href="/checkout?plan=PRO_ANNUAL">Pro Annual — best value</Link>
+                <Link href="/checkout?plan=PRO_ANNUAL">{t.billing.annualBest}</Link>
               </Button>
             ) : null}
           </div>
         </CardContent>
       </Card>
 
-      <h2 className="mb-3 text-lg font-semibold">Payment history</h2>
+      <h2 className="mb-3 text-lg font-semibold">{t.billing.historyTitle}</h2>
       {data.payments.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No payments yet. Upgrading to Pro is a one-time purchase — <Link href="/pricing" className="text-primary underline underline-offset-4">see the plans</Link>.
+            {t.billing.historyEmptyPrefix} <Link href="/pricing" className="text-primary underline underline-offset-4">{t.billing.seePlans}</Link>.
           </CardContent>
         </Card>
       ) : (
@@ -150,11 +149,11 @@ export function BillingSettingsView() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-2 font-medium">Date</th>
-                <th className="px-4 py-2 font-medium">Plan</th>
-                <th className="px-4 py-2 font-medium">Amount</th>
-                <th className="px-4 py-2 font-medium">Status</th>
-                <th className="px-4 py-2 font-medium">Provider</th>
+                <th className="px-4 py-2 font-medium">{t.billing.colDate}</th>
+                <th className="px-4 py-2 font-medium">{t.billing.colPlan}</th>
+                <th className="px-4 py-2 font-medium">{t.billing.colAmount}</th>
+                <th className="px-4 py-2 font-medium">{t.billing.colStatus}</th>
+                <th className="px-4 py-2 font-medium">{t.billing.colProvider}</th>
               </tr>
             </thead>
             <tbody>
@@ -163,7 +162,7 @@ export function BillingSettingsView() {
                   <td className="px-4 py-2 tabular-nums">{formatDate(payment.createdAt)}</td>
                   <td className="px-4 py-2">
                     {planLabel(payment.plan)}
-                    <span className="block text-xs text-muted-foreground">{payment.periodDays} days</span>
+                    <span className="block text-xs text-muted-foreground">{t.billing.periodDays(payment.periodDays)}</span>
                   </td>
                   <td className="px-4 py-2 tabular-nums">{formatUsd(payment.amountCents, payment.currency)}</td>
                   <td className="px-4 py-2">

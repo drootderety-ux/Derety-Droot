@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLocale } from "@/components/locale-provider";
 
 export default function ForgotPasswordPage() {
+  const { t } = useLocale();
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +27,7 @@ export default function ForgotPasswordPage() {
     setPending(false);
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      setError((data?.error as string | undefined) ?? "Could not send the reset email. Please try again.");
+      setError((data?.error as string | undefined) ?? t.auth.forgotFailed);
       return;
     }
     setSent(true);
@@ -35,25 +37,22 @@ export default function ForgotPasswordPage() {
     <main className="container flex min-h-screen items-center justify-center">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Forgot password?</CardTitle>
-          <CardDescription>
-            {sent
-              ? "If an account exists for this email, a reset link has been sent."
-              : "Enter your email and we will send you a reset link."}
-          </CardDescription>
+          <CardTitle>{t.auth.forgotTitle}</CardTitle>
+          <CardDescription>{sent ? t.auth.forgotSent : t.auth.forgotHint}</CardDescription>
         </CardHeader>
         <CardContent>
           {sent ? (
-            <p className="text-sm text-muted-foreground">Check your inbox for the reset link.</p>
+            <p className="text-sm text-muted-foreground">{t.auth.forgotCheckInbox}</p>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
+                <Label htmlFor="email">{t.auth.email}</Label>
                 <Input
                   id="email"
                   type="email"
                   autoComplete="email"
                   required
+                  className="h-11"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                 />
@@ -63,15 +62,15 @@ export default function ForgotPasswordPage() {
                   {error}
                 </p>
               ) : null}
-              <Button type="submit" className="w-full" disabled={pending}>
-                {pending ? "Sending…" : "Send reset link"}
+              <Button type="submit" className="h-11 w-full" disabled={pending}>
+                {pending ? t.auth.forgotPending : t.auth.forgotSubmit}
               </Button>
             </form>
           )}
         </CardContent>
         <CardFooter className="text-sm">
           <Link href="/login" className="text-primary underline-offset-4 hover:underline">
-            Back to log in
+            {t.auth.backToLogin}
           </Link>
         </CardFooter>
       </Card>

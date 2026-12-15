@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, ApiClientError } from "@/lib/api-client";
+import { useLocale } from "@/components/locale-provider";
 
 export interface CheckoutViewProps {
   planId: "PRO_MONTHLY" | "PRO_ANNUAL";
@@ -68,6 +69,7 @@ function loadPaypalSdk(clientId: string): Promise<void> {
 }
 
 export function CheckoutView({ planId, priceCents, periodDays, paypalClientId, mockEnabled }: CheckoutViewProps) {
+  const { t } = useLocale();
   const router = useRouter();
   const [promoCode, setPromoCode] = useState("");
   const [promoError, setPromoError] = useState<string | null>(null);
@@ -123,18 +125,18 @@ export function CheckoutView({ planId, priceCents, periodDays, paypalClientId, m
             await api.post("/api/billing/paypal/capture", { orderId: data.orderID });
             router.push("/settings/billing?payment=success");
           } catch (captureError) {
-            setError(captureError instanceof ApiClientError ? captureError.message : "Payment failed. Please try again.");
+            setError(captureError instanceof ApiClientError ? captureError.message : t.checkout.paymentFailed);
           } finally {
             setBusy(false);
           }
         },
         onError: () => {
-          setError("Payment failed. Please try again.");
+          setError(t.checkout.paymentFailed);
         },
       })
       .render(host)
-      .catch(() => setError("Could not display the payment buttons. Please refresh the page."));
-  }, [sdkReady, paypalAvailable, planId, promoCode, router]);
+      .catch(() => setError(t.checkout.buttonsFailed));
+  }, [sdkReady, paypalAvailable, planId, promoCode, router, t.checkout.paymentFailed, t.checkout.buttonsFailed]);
 
   const applyMockPayment = useCallback(async () => {
     setBusy(true);
@@ -151,12 +153,12 @@ export function CheckoutView({ planId, priceCents, periodDays, paypalClientId, m
       if (submitError instanceof ApiClientError && submitError.code === "PROMO_INVALID") {
         setPromoError(submitError.message);
       } else {
-        setError(submitError instanceof ApiClientError ? submitError.message : "Something went wrong. Please try again.");
+        setError(submitError instanceof ApiClientError ? submitError.message : t.errors.generic);
       }
     } finally {
       setBusy(false);
     }
-  }, [planId, promoCode, periodDays, priceCents, router]);
+  }, [planId, promoCode, periodDays, priceCents, router, t.errors.generic]);
 
   function clearPromoError() {
     if (promoError) setPromoError(null);
@@ -166,29 +168,26 @@ export function CheckoutView({ planId, priceCents, periodDays, paypalClientId, m
     <main className="container flex min-h-screen items-center justify-center px-4 py-10">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Checkout — {PLAN_LABELS[planId]}</CardTitle>
-          <CardDescription>
-            One-time payment of {formatUsd(amountCents)} for {totalPeriodDays} days. No auto-renewal.
-          </CardDescription>
+          <CardTitle>{t.checkout.title(PLAN_LABELS[planId])}</CardTitle>
+          <CardDescription>{t.checkout.oneTimePayment(formatUsd(amountCents), totalPeriodDays)}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="space-y-2">
-            <Label htmlFor="promo">Promo code</Label>
+            <Label htmlFor="promo">{t.checkout.promoCode}</Label>
             <Input
               id="promo"
+              className="h-11"
               value={promoCode}
               onChange={(event) => {
                 setPromoCode(event.target.value);
                 clearPromoError();
               }}
-              placeholder="Optional"
+              placeholder={t.checkout.promoOptional}
               autoCapitalize="characters"
               maxLength={40}
             />
             {promoError ? <p className="text-sm text-destructive">{promoError}</p> : null}
-            <p className="text-xs text-muted-foreground">
-              Extra days are added to your Pro period; percent discounts reduce the charge.
-            </p>
+            <p className="text-xs text-muted-foreground">{t.checkout.promoHint}</p>
           </div>
 
           {error ? (
@@ -199,31 +198,29 @@ export function CheckoutView({ planId, priceCents, periodDays, paypalClientId, m
 
           {mockEnabled ? (
             <div className="space-y-2">
-              <Button className="w-full" onClick={applyMockPayment} disabled={busy}>
-                {busy ? "Processing…" : "Simulate successful payment (mock)"}
+              <Button className="h-11 w-full" onClick={applyMockPayment} disabled={busy}>
+                {busy ? t.checkout.processing : t.checkout.mockPay}
               </Button>
-              <p className="text-xs text-muted-foreground">
-                Mock mode (PAYPAL_MOCK=1): no real charge happens. Disable it in production.
-              </p>
+              <p className="text-xs text-muted-foreground">{t.checkout.mockHint}</p>
             </div>
           ) : paypalAvailable ? (
             sdkFailed ? (
               <p className="text-sm text-destructive" role="alert">
-                Could not load PayPal. Check your connection and refresh the page.
+                {t.checkout.sdkFailed}
               </p>
             ) : sdkReady ? (
               <div ref={buttonsHostRef} aria-label="PayPal payment buttons" />
             ) : (
-              <div className="h-12 animate-pulse rounded-md bg-muted" aria-label="Loading PayPal" />
+              <div className="h-12 animate-pulse rounded-md bg-muted" aria-label={t.checkout.loadingPaypal} />
             )
           ) : (
             <p className="text-sm text-muted-foreground" role="alert">
-              Online payments are not configured yet. Please try again later.
+              {t.checkout.notConfigured}
             </p>
           )}
 
-          <Button variant="ghost" className="w-full" asChild>
-            <Link href="/pricing">Back to plans</Link>
+          <Button variant="ghost" className="h-11 w-full" asChild>
+            <Link href="/pricing">{t.checkout.backToPlans}</Link>
           </Button>
         </CardContent>
       </Card>

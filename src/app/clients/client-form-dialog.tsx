@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError } from "@/lib/api-client";
 import type { ClientDto } from "@/lib/directory-types";
-import { en } from "@/lib/i18n/en";
+import { useLocale } from "@/components/locale-provider";
 
 interface ClientFormDialogProps {
   open: boolean;
@@ -74,6 +74,7 @@ function toPayload(form: FormState) {
  * disclosed so the fast path stays fast while full editing stays possible.
  */
 export function ClientFormDialog({ open, onOpenChange, client, onSaved }: ClientFormDialogProps) {
+  const { t } = useLocale();
   const isEdit = Boolean(client);
   const [form, setForm] = useState<FormState>(() => toFormState(client));
   const [showAllFields, setShowAllFields] = useState(isEdit);
@@ -90,7 +91,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
     setSubmitError(null);
 
     if (!form.name.trim()) {
-      setFieldError(en.clients.nameRequired);
+      setFieldError(t.clients.nameRequired);
       return;
     }
 
@@ -106,7 +107,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
       setShowAllFields(false);
     } catch (error) {
       setSubmitError(
-        error instanceof ApiClientError ? error.message : en.errors.generic
+        error instanceof ApiClientError ? error.message : t.errors.generic
       );
     } finally {
       setSaving(false);
@@ -127,15 +128,13 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{isEdit ? en.clients.editClient : en.clients.addClient}</DialogTitle>
-          {!isEdit && (
-            <DialogDescription>Only the name is required — you can fill in the rest later.</DialogDescription>
-          )}
+          <DialogTitle>{isEdit ? t.clients.editClient : t.clients.addClient}</DialogTitle>
+          {!isEdit && <DialogDescription>{t.clients.onlyNameRequired}</DialogDescription>}
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div className="space-y-2">
-            <Label htmlFor="client-name">{en.clients.name} *</Label>
+            <Label htmlFor="client-name">{t.clients.name} *</Label>
             <Input
               id="client-name"
               className="h-11"
@@ -150,7 +149,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
           {showAllFields ? (
             <>
               <div className="space-y-2">
-                <Label htmlFor="client-contact">{en.clients.contactPerson}</Label>
+                <Label htmlFor="client-contact">{t.clients.contactPerson}</Label>
                 <Input
                   id="client-contact"
                   className="h-11"
@@ -160,7 +159,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="client-email">{en.clients.email}</Label>
+                  <Label htmlFor="client-email">{t.clients.email}</Label>
                   <Input
                     id="client-email"
                     type="email"
@@ -170,7 +169,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="client-phone">{en.clients.phone}</Label>
+                  <Label htmlFor="client-phone">{t.clients.phone}</Label>
                   <Input
                     id="client-phone"
                     type="tel"
@@ -181,7 +180,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="client-address">{en.clients.address}</Label>
+                <Label htmlFor="client-address">{t.clients.address}</Label>
                 <Input
                   id="client-address"
                   className="h-11"
@@ -190,7 +189,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="client-taxid">{en.clients.taxId}</Label>
+                <Label htmlFor="client-taxid">{t.clients.taxId}</Label>
                 <Input
                   id="client-taxid"
                   className="h-11"
@@ -199,7 +198,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="client-notes">{en.clients.notes}</Label>
+                <Label htmlFor="client-notes">{t.clients.notes}</Label>
                 <Textarea
                   id="client-notes"
                   value={form.notes}
@@ -209,7 +208,7 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
             </>
           ) : (
             <Button type="button" variant="ghost" className="h-11" onClick={() => setShowAllFields(true)}>
-              + {en.clients.contactPerson}, {en.clients.email}, {en.clients.phone}…
+              + {t.clients.contactPerson}, {t.clients.email}, {t.clients.phone}…
             </Button>
           )}
 
@@ -217,10 +216,10 @@ export function ClientFormDialog({ open, onOpenChange, client, onSaved }: Client
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" className="h-11" onClick={() => onOpenChange(false)}>
-              {en.common.cancel}
+              {t.common.cancel}
             </Button>
             <Button type="submit" className="h-11" disabled={saving}>
-              {saving ? en.common.loading : en.common.save}
+              {saving ? t.common.loading : t.common.save}
             </Button>
           </div>
         </form>

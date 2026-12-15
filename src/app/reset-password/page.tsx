@@ -4,11 +4,13 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLocale } from "@/components/locale-provider";
 
 function ResetPasswordForm() {
+  const { t } = useLocale();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") ?? "";
   const [password, setPassword] = useState("");
@@ -28,7 +30,7 @@ function ResetPasswordForm() {
     setPending(false);
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      setError((data?.error as string | undefined) ?? "Could not reset the password. Please try again.");
+      setError((data?.error as string | undefined) ?? t.auth.resetFailed);
       return;
     }
     setDone(true);
@@ -37,9 +39,9 @@ function ResetPasswordForm() {
   if (done) {
     return (
       <p className="text-sm text-muted-foreground">
-        Your password has been updated.{" "}
+        {t.auth.resetDone}{" "}
         <Link href="/login" className="text-primary underline-offset-4 hover:underline">
-          Log in
+          {t.auth.loginSubmit}
         </Link>
       </p>
     );
@@ -48,13 +50,14 @@ function ResetPasswordForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="password">New password</Label>
+        <Label htmlFor="password">{t.auth.resetNewPassword}</Label>
         <Input
           id="password"
           type="password"
           autoComplete="new-password"
           required
           minLength={8}
+          className="h-11"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
@@ -64,20 +67,21 @@ function ResetPasswordForm() {
           {error}
         </p>
       ) : null}
-      <Button type="submit" className="w-full" disabled={pending || !token}>
-        {pending ? "Resetting…" : "Set new password"}
+      <Button type="submit" className="h-11 w-full" disabled={pending || !token}>
+        {pending ? t.auth.resetPending : t.auth.resetSubmit}
       </Button>
     </form>
   );
 }
 
 export default function ResetPasswordPage() {
+  const { t } = useLocale();
   return (
     <main className="container flex min-h-screen items-center justify-center">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Reset password</CardTitle>
-          <CardDescription>Choose a new password for your account.</CardDescription>
+          <CardTitle>{t.auth.resetTitle}</CardTitle>
+          <CardDescription>{t.auth.resetSubtitle}</CardDescription>
         </CardHeader>
         <CardContent>
           <Suspense fallback={null}>

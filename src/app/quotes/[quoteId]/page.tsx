@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Eye } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { AppShell } from "@/components/app-shell";
 import { QuoteDocument } from "@/components/quotes/quote-document";
 import { QuoteStatusBadge, QuoteTypeBadge, ExpiredBadge } from "@/components/quotes/quote-status-badge";
 import { auth } from "@/auth";
@@ -10,21 +11,15 @@ import { prisma } from "@/lib/prisma";
 import { getEntitlements } from "@/config/pricing";
 import { snapshotField, buildDocumentProps } from "@/lib/quote-document-data";
 import { formatUsd } from "@/lib/directory-types";
-import { en } from "@/lib/i18n/en";
+import { getAppStrings, formatDateTime, intlLocale } from "@/lib/i18n";
 import { DocumentCardActions } from "./document-card-actions";
 
 export const metadata = {
   title: "Document — QuickQuote",
 };
 
-const DATETIME_FORMAT = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "UTC",
-});
-
-function eventLabel(type: string): string {
-  const labels = en.events as Record<string, string>;
+function eventLabel(type: string, t: ReturnType<typeof getAppStrings>): string {
+  const labels = t.events as Record<string, string>;
   return labels[type] ?? type;
 }
 
@@ -47,7 +42,7 @@ export default async function QuoteCardPage({ params }: { params: { quoteId: str
   if (!quote) notFound();
 
   const [user, profile] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { plan: true, proUntil: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { plan: true, proUntil: true, locale: true } }),
     prisma.companyProfile.findUnique({
       where: { userId },
       select: { brandColor: true, pageSize: true, documentLocale: true, defaultTaxLabel: true, logoUrl: true },
@@ -56,12 +51,18 @@ export default async function QuoteCardPage({ params }: { params: { quoteId: str
   const watermark = getEntitlements(user ?? { plan: "FREE", proUntil: null }).watermark;
   const clientName = snapshotField(quote.clientSnapshot, "name");
 
+  // UI strings follow the signed-in user's locale; the document template keeps
+  // its own documentLocale (resolved inside buildDocumentProps).
+  const t = getAppStrings(user?.locale);
+  const intlTag = intlLocale(user?.locale);
+
   const expired = quote.status === "SENT" && quote.validUntil !== null && quote.validUntil.getTime() < Date.now();
 
   return (
-    <main className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
+    <AppShell>
+      <main className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
       <Link href="/dashboard" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> {en.document.backToDashboard}
+        <ArrowLeft className="h-4 w-4" aria-hidden /> {t.document.backToDashboard}
       </Link>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -83,44 +84,44 @@ export default async function QuoteCardPage({ params }: { params: { quoteId: str
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardContent className="p-4 text-sm">
-            <p className="text-muted-foreground">{en.quotes.issueDate}</p>
-            <p className="font-medium">{DATETIME_FORMAT.format(quote.issueDate)} UTC</p>
+            <p className="text-muted-foreground">{t.quotes.issueDate}</p>
+            <p className="font-medium">{formatDateTime(intlTag, quote.issueDate)} UTC</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4 text-sm">
-            <p className="text-muted-foreground">{en.quotes.validUntil}</p>
-            <p className="font-medium">{quote.validUntil ? DATETIME_FORMAT.format(quote.validUntil) + " UTC" : "—"}</p>
+            <p className="text-muted-foreground">{t.quotes.validUntil}</p>
+            <p className="font-medium">{quote.validUntil ? formatDateTime(intlTag, quote.validUntil) + " UTC" : "—"}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4 text-sm">
-            <p className="text-muted-foreground">{en.document.decision}</p>
+            <p className="text-muted-foreground">{t.document.decision}</p>
             {quote.decidedAt ? (
               <>
                 {/* Fixed decision date and time, per the ТЗ cabinet requirement. */}
                 <p className="font-medium">
-                  {en.document.decidedAt(DATETIME_FORMAT.format(quote.decidedAt))} UTC
+                  {t.document.decidedAt(formatDateTime(intlTag, quote.decidedAt))} UTC
                 </p>
                 {quote.decisionByName ? (
-                  <p className="text-xs text-muted-foreground">{en.document.decisionBy(quote.decisionByName)}</p>
+                  <p className="text-xs text-muted-foreground">{t.document.decisionBy(quote.decisionByName)}</p>
                 ) : null}
               </>
             ) : (
-              <p className="font-medium">{en.document.noDecision}</p>
+              <p className="font-medium">{t.document.noDecision}</p>
             )}
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4 text-sm">
-            <p className="text-muted-foreground">{en.document.publicLink}</p>
+            <p className="text-muted-foreground">{t.document.publicLink}</p>
             <p className="font-medium">
               <Badge variant={quote.publicEnabled ? "default" : "muted"}>
-                {quote.publicEnabled ? en.document.publicLinkOn : en.document.publicLinkOff}
+                {quote.publicEnabled ? t.document.publicLinkOn : t.document.publicLinkOff}
               </Badge>
             </p>
             <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-              <Eye className="h-3 w-3" aria-hidden /> {en.dashboard.viewsCount(quote.viewCount)}
+              <Eye className="h-3 w-3" aria-hidden /> {t.dashboard.viewsCount(quote.viewCount)}
             </p>
           </CardContent>
         </Card>
@@ -128,23 +129,23 @@ export default async function QuoteCardPage({ params }: { params: { quoteId: str
 
       <Card>
         <CardContent className="p-4">
-          <p className="mb-3 text-sm font-medium">{en.document.timeline}</p>
+          <p className="mb-3 text-sm font-medium">{t.document.timeline}</p>
           {quote.events.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{en.document.timelineEmpty}</p>
+            <p className="text-sm text-muted-foreground">{t.document.timelineEmpty}</p>
           ) : (
             <ol className="space-y-2">
               {quote.events.map((event) => {
                 const meta = event.meta as { previousStatus?: unknown } | null;
                 const reopenedFrom = event.type === "REOPENED" && typeof meta?.previousStatus === "string"
-                  ? ` (${eventLabel(meta.previousStatus)})`
+                  ? ` (${eventLabel(meta.previousStatus, t)})`
                   : "";
                 return (
                   <li key={event.id} className="flex items-center justify-between gap-3 border-b pb-2 text-sm last:border-b-0 last:pb-0">
                     <span className="font-medium">
-                      {eventLabel(event.type)}
+                      {eventLabel(event.type, t)}
                       {reopenedFrom}
                     </span>
-                    <span className="shrink-0 text-muted-foreground">{DATETIME_FORMAT.format(event.createdAt)} UTC</span>
+                    <span className="shrink-0 text-muted-foreground">{formatDateTime(intlTag, event.createdAt)} UTC</span>
                   </li>
                 );
               })}
@@ -164,6 +165,7 @@ export default async function QuoteCardPage({ params }: { params: { quoteId: str
           />
         </CardContent>
       </Card>
-    </main>
+      </main>
+    </AppShell>
   );
 }

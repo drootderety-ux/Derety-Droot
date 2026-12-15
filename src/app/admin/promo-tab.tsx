@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAsyncData } from "@/hooks/use-async-data";
 import { api, ApiClientError } from "@/lib/api-client";
+import { useLocale } from "@/components/locale-provider";
 
 interface AdminPromo {
   id: string;
@@ -31,6 +32,7 @@ interface PromoResponse {
 const EMPTY_FORM = { code: "", type: "EXTRA_DAYS" as AdminPromo["type"], value: "10", maxUses: "", expiresAt: "", isActive: true };
 
 export function PromoTab() {
+  const { t } = useLocale();
   const { data, error, loading, reload } = useAsyncData<PromoResponse>(
     () => api.get<PromoResponse>("/api/admin/promo-codes"),
     []
@@ -81,7 +83,7 @@ export function PromoTab() {
       setFormOpen(false);
       reload();
     } catch (submitError) {
-      setActionError(submitError instanceof ApiClientError ? submitError.message : "Save failed. Try again.");
+      setActionError(submitError instanceof ApiClientError ? submitError.message : t.admin.saveFailed);
     }
   }
 
@@ -91,7 +93,7 @@ export function PromoTab() {
       await api.patch(`/api/admin/promo-codes/${promo.id}`, { isActive: !promo.isActive });
       reload();
     } catch (toggleError) {
-      setActionError(toggleError instanceof ApiClientError ? toggleError.message : "Update failed. Try again.");
+      setActionError(toggleError instanceof ApiClientError ? toggleError.message : t.admin.updateFailed);
     }
   }
 
@@ -101,18 +103,16 @@ export function PromoTab() {
       await api.delete(`/api/admin/promo-codes/${promo.id}`);
       reload();
     } catch (deleteError) {
-      setActionError(deleteError instanceof ApiClientError ? deleteError.message : "Delete failed. Try again.");
+      setActionError(deleteError instanceof ApiClientError ? deleteError.message : t.admin.deleteFailed);
     }
   }
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          EXTRA_DAYS adds days to the Pro period; PERCENT_OFF reduces the charged amount.
-        </p>
+        <p className="text-sm text-muted-foreground">{t.admin.promoHint}</p>
         <Button onClick={openCreate}>
-          <Plus className="mr-1 h-4 w-4" aria-hidden /> New promo code
+          <Plus className="mr-1 h-4 w-4" aria-hidden /> {t.admin.newPromo}
         </Button>
       </div>
 
@@ -133,26 +133,26 @@ export function PromoTab() {
           <CardContent className="flex flex-col items-start gap-3 p-6">
             <p className="text-sm text-destructive">{error.message}</p>
             <Button variant="outline" onClick={reload}>
-              Retry
+              {t.common.retry}
             </Button>
           </CardContent>
         </Card>
       ) : data && data.promoCodes.length === 0 ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">No promo codes yet.</CardContent>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">{t.admin.noPromo}</CardContent>
         </Card>
       ) : data ? (
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-2 font-medium">Code</th>
-                <th className="px-4 py-2 font-medium">Type</th>
-                <th className="px-4 py-2 font-medium">Value</th>
-                <th className="px-4 py-2 font-medium">Used / max</th>
-                <th className="px-4 py-2 font-medium">Expires</th>
-                <th className="px-4 py-2 font-medium">Active</th>
-                <th className="px-4 py-2 font-medium sr-only">Actions</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colCode}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colType}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colValue}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colUsedMax}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colExpires}</th>
+                <th className="px-4 py-2 font-medium">{t.admin.colActive}</th>
+                <th className="px-4 py-2 font-medium sr-only">{t.admin.colActions}</th>
               </tr>
             </thead>
             <tbody>
@@ -165,17 +165,17 @@ export function PromoTab() {
                     {promo.usedCount} / {promo.maxUses ?? "∞"}
                   </td>
                   <td className="px-4 py-2 tabular-nums">{promo.expiresAt ? new Date(promo.expiresAt).toLocaleDateString() : "—"}</td>
-                  <td className="px-4 py-2">{promo.isActive ? "Yes" : "No"}</td>
+                  <td className="px-4 py-2">{promo.isActive ? t.admin.yes : t.admin.no}</td>
                   <td className="px-4 py-2 text-right">
                     <span className="flex justify-end gap-2">
                       <Button variant="ghost" size="sm" onClick={() => openEdit(promo)}>
-                        Edit
+                        {t.admin.edit}
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => toggleActive(promo)}>
-                        {promo.isActive ? "Disable" : "Enable"}
+                        {promo.isActive ? t.admin.disable : t.admin.enable}
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => remove(promo)}>
-                        Delete
+                        {t.admin.delete}
                       </Button>
                     </span>
                   </td>
@@ -189,11 +189,11 @@ export function PromoTab() {
       <Dialog open={formOpen} onOpenChange={(open) => (open ? undefined : setFormOpen(false))}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editing ? `Edit ${editing.code}` : "New promo code"}</DialogTitle>
+            <DialogTitle>{editing ? t.admin.editPromo(editing.code) : t.admin.newPromoTitle}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="promo-code">Code</Label>
+              <Label htmlFor="promo-code">{t.admin.promoCode}</Label>
               <Input
                 id="promo-code"
                 value={form.code}
@@ -205,7 +205,7 @@ export function PromoTab() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label htmlFor="promo-type">Type</Label>
+                <Label htmlFor="promo-type">{t.admin.promoType}</Label>
                 <select
                   id="promo-type"
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm"
@@ -217,7 +217,7 @@ export function PromoTab() {
                 </select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="promo-value">{form.type === "PERCENT_OFF" ? "Percent (1-90)" : "Extra days"}</Label>
+                <Label htmlFor="promo-value">{form.type === "PERCENT_OFF" ? t.admin.promoValuePercent : t.admin.promoValueDays}</Label>
                 <Input
                   id="promo-value"
                   inputMode="numeric"
@@ -228,7 +228,7 @@ export function PromoTab() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label htmlFor="promo-max">Max uses (empty = unlimited)</Label>
+                <Label htmlFor="promo-max">{t.admin.promoMaxUses}</Label>
                 <Input
                   id="promo-max"
                   inputMode="numeric"
@@ -237,7 +237,7 @@ export function PromoTab() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="promo-expires">Expires (optional)</Label>
+                <Label htmlFor="promo-expires">{t.admin.promoExpires}</Label>
                 <Input
                   id="promo-expires"
                   type="date"
@@ -253,7 +253,7 @@ export function PromoTab() {
                 checked={form.isActive}
                 onChange={(event) => setForm({ ...form, isActive: event.target.checked })}
               />
-              <Label htmlFor="promo-active">Active</Label>
+              <Label htmlFor="promo-active">{t.admin.promoActive}</Label>
             </div>
             {actionError ? (
               <p className="text-sm text-destructive" role="alert">
@@ -262,9 +262,9 @@ export function PromoTab() {
             ) : null}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setFormOpen(false)}>
-                Cancel
+                {t.common.cancel}
               </Button>
-              <Button onClick={submit}>{editing ? "Save" : "Create"}</Button>
+              <Button onClick={submit}>{editing ? t.admin.save : t.admin.create}</Button>
             </div>
           </div>
         </DialogContent>

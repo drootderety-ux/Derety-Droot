@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, ApiClientError } from "@/lib/api-client";
 import type { ClientListResponse } from "@/lib/directory-types";
-import { en } from "@/lib/i18n/en";
+import { useLocale } from "@/components/locale-provider";
 import type { EditorClient } from "@/lib/quote-form";
 
 interface QuoteClientPickerProps {
@@ -25,6 +25,7 @@ interface QuoteClientPickerProps {
 
 /** Client combobox with server search + quick add (FR-11) reusing POST /api/clients. */
 export function QuoteClientPicker({ selected, onSelect }: QuoteClientPickerProps) {
+  const { t } = useLocale();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<EditorClient[]>([]);
@@ -39,7 +40,7 @@ export function QuoteClientPicker({ selected, onSelect }: QuoteClientPickerProps
       const data = await api.get<ClientListResponse>(`/api/clients?search=${encodeURIComponent(query)}`);
       setResults(data.clients.map((c) => ({ id: c.id, name: c.name, email: c.email, phone: c.phone })));
     } catch (error) {
-      setLoadError(error instanceof ApiClientError ? error.message : en.errors.generic);
+      setLoadError(error instanceof ApiClientError ? error.message : t.errors.generic);
     } finally {
       setLoading(false);
     }
@@ -69,13 +70,13 @@ export function QuoteClientPicker({ selected, onSelect }: QuoteClientPickerProps
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <Button variant="ghost" size="sm" className="h-9" onClick={() => handleOpenChange(true)}>
-                {en.common.edit}
+                {t.common.edit}
               </Button>
               <Button
                 variant="ghost"
                 size="icon"
                 className="h-9 w-9"
-                aria-label={en.common.cancel}
+                aria-label={t.common.cancel}
                 onClick={() => onSelect(null)}
               >
                 <X className="h-4 w-4" aria-hidden />
@@ -85,15 +86,15 @@ export function QuoteClientPicker({ selected, onSelect }: QuoteClientPickerProps
         </Card>
       ) : (
         <Button variant="outline" className="h-11 w-full justify-start" onClick={() => handleOpenChange(true)}>
-          <Search className="h-4 w-4" aria-hidden /> {en.quotes.clientPlaceholder}
+          <Search className="h-4 w-4" aria-hidden /> {t.quotes.clientPlaceholder}
         </Button>
       )}
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{en.quotes.client}</DialogTitle>
-            <DialogDescription>{selected ? selected.name : en.quotes.clientNone}</DialogDescription>
+            <DialogTitle>{t.quotes.client}</DialogTitle>
+            <DialogDescription>{selected ? selected.name : t.quotes.clientNone}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div className="flex gap-2">
@@ -103,11 +104,11 @@ export function QuoteClientPicker({ selected, onSelect }: QuoteClientPickerProps
                   setSearch(event.target.value);
                   void runSearch(event.target.value);
                 }}
-                placeholder={en.quotes.clientPlaceholder}
-                aria-label={en.quotes.client}
+                placeholder={t.quotes.clientPlaceholder}
+                aria-label={t.quotes.client}
               />
               <Button variant="outline" className="h-10 shrink-0" onClick={() => setQuickAddOpen(true)}>
-                <Plus className="h-4 w-4" aria-hidden /> {en.quotes.newClient}
+                <Plus className="h-4 w-4" aria-hidden /> {t.quotes.newClient}
               </Button>
             </div>
 
@@ -119,7 +120,7 @@ export function QuoteClientPicker({ selected, onSelect }: QuoteClientPickerProps
                 ))}
               </div>
             ) : results.length === 0 ? (
-              <p className="py-4 text-center text-sm text-muted-foreground">{en.clients.empty}</p>
+              <p className="py-4 text-center text-sm text-muted-foreground">{t.clients.empty}</p>
             ) : (
               <ul className="max-h-64 space-y-1 overflow-y-auto">
                 {results.map((client) => (
@@ -167,6 +168,7 @@ function QuickAddClientDialog({
   onOpenChange: (open: boolean) => void;
   onCreated: (client: EditorClient) => void;
 }) {
+  const { t } = useLocale();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -175,7 +177,7 @@ function QuickAddClientDialog({
 
   async function handleCreate() {
     if (!name.trim()) {
-      setError(en.clients.nameRequired);
+      setError(t.clients.nameRequired);
       return;
     }
     setSaving(true);
@@ -190,7 +192,7 @@ function QuickAddClientDialog({
       setEmail("");
       setPhone("");
     } catch (caught) {
-      setError(caught instanceof ApiClientError ? caught.message : en.errors.generic);
+      setError(caught instanceof ApiClientError ? caught.message : t.errors.generic);
     } finally {
       setSaving(false);
     }
@@ -200,25 +202,25 @@ function QuickAddClientDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{en.quotes.newClient}</DialogTitle>
-          <DialogDescription>{en.clients.subtitle}</DialogDescription>
+          <DialogTitle>{t.quotes.newClient}</DialogTitle>
+          <DialogDescription>{t.clients.subtitle}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1">
-            <Label htmlFor="quick-client-name">{en.quotes.quickAddName} *</Label>
+            <Label htmlFor="quick-client-name">{t.quotes.quickAddName} *</Label>
             <Input id="quick-client-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={200} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="quick-client-email">{en.quotes.quickAddEmail}</Label>
+            <Label htmlFor="quick-client-email">{t.quotes.quickAddEmail}</Label>
             <Input id="quick-client-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="quick-client-phone">{en.quotes.quickAddPhone}</Label>
+            <Label htmlFor="quick-client-phone">{t.quotes.quickAddPhone}</Label>
             <Input id="quick-client-phone" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} />
           </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           <Button className="h-11 w-full" disabled={saving || !name.trim()} onClick={handleCreate}>
-            {saving ? en.common.loading : en.common.save}
+            {saving ? t.common.loading : t.common.save}
           </Button>
         </div>
       </DialogContent>

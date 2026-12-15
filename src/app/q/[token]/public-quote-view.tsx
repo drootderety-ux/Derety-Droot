@@ -111,7 +111,7 @@ export function PublicQuoteView({ token, document, initialStatus, initialDecided
               <p className="font-medium">{t.decidedTitle}</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {decision.decisionByName ? t.decidedBy(decision.decisionByName) : t.decidedNoName}
-                {decision.decidedAt ? ` · ${formatDecisionDate(decision.decidedAt)}` : ""}
+                {decision.decidedAt ? ` · ${formatDecisionDate(decision.decidedAt, document.locale === "ru" ? "ru-RU" : "en-US")}` : ""}
               </p>
               {decision.decisionComment ? <p className="mt-2 text-sm">{decision.decisionComment}</p> : null}
             </CardContent>
@@ -161,6 +161,6 @@ export function PublicQuoteView({ token, document, initialStatus, initialDecided
   );
 }
 
-function formatDecisionDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+function formatDecisionDate(iso: string, locale: string): string {
+  return new Date(iso).toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
 }
