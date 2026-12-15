@@ -1,0 +1,36 @@
+import { PRICING } from "@/config/pricing";
+import { prisma } from "@/lib/prisma";
+import { ApiError } from "@/lib/api-error";
+import { applyPromo, checkPromo, isPromoType, type AppliedPurchase, type PromoData, type PromoRejection } from "@/lib/billing/promo";
+import type { PurchasablePlan } from "@/lib/billing/validation";
+
+const PROMO_REJECTION_MESSAGES: Record<PromoRejection, string> = {
+  PROMO_NOT_FOUND: "This promo code does not exist.",
+  PROMO_INACTIVE: "This promo code is disabled.",
+  PROMO_EXPIRED: "This promo code has expired.",
+  PROMO_EXHAUSTED: "This promo code has reached its usage limit.",
+};
+
+export function promoRejectionMessage(rejection: PromoRejection): string {
+  return PROMO_REJECTION_MESSAGES[rejection];
+}
+
+/** Load and validate the promo for a purchase; null when no code was given. */
+export async function resolvePromoOr400(code: string | null, now: Date): Promise<PromoData | null> {
+  if (!code) return null;
+  const promo = await prisma.promoCode.findUnique({ where: { code } });
+  const rejection = promo && isPromoType(promo.type) ? checkPromo(promo as PromoData, now) : "PROMO_NOT_FOUND";
+  if (rejection) {
+    throw new ApiError(400, "PROMO_INVALID", promoRejectionMessage(rejection));
+  }
+  return promo as PromoData;
+}
+
+/**
+ * Price a purchase: amounts and periods come only from PRICING, the promo
+ * only adjusts them (Change #1: prices never hardcoded elsewhere).
+ */
+export function pricePurchase(plan: PurchasablePlan, promo: PromoData | null): AppliedPurchase {
+  const definition = PRICING[plan];
+  return applyPromo({ priceCents: definition.priceCents, periodDays: definition.periodDays }, promo);
+}

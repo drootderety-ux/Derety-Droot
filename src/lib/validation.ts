@@ -26,7 +26,7 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 // ---------------------------------------------------------------------------
 
 /** Optional string field: absent -> null on create, "" -> null, undefined leaves it untouched (PATCH). */
-const optionalText = (max: number) =>
+export const optionalText = (max: number) =>
   z
     .string()
     .trim()

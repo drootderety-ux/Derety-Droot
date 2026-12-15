@@ -1,0 +1,104 @@
+/**
+ * Pure mapping of PayPal webhook events to internal billing actions.
+ * Defensively shaped: anything unexpected maps to IGNORED so the webhook
+ * always answers 2xx for events it does not act on.
+ */
+
+export type MappedPaypalEvent =
+  | {
+      kind: "CAPTURE_COMPLETED";
+      eventId: string;
+      captureId: string;
+      orderId: string;
+      userId: string | null;
+      plan: "PRO_MONTHLY" | "PRO_ANNUAL" | null;
+      promoCode: string | null;
+      amountCents: number;
+    }
+  | {
+      kind: "CAPTURE_REFUNDED";
+      eventId: string;
+      refundId: string;
+      orderId: string | null;
+    }
+  | { kind: "IGNORED" };
+
+interface UnknownRecord {
+  [key: string]: unknown;
+}
+
+function asRecord(value: unknown): UnknownRecord | null {
+  return typeof value === "object" && value !== null ? (value as UnknownRecord) : null;
+}
+
+function str(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function isPurchasablePlan(value: unknown): value is "PRO_MONTHLY" | "PRO_ANNUAL" {
+  return value === "PRO_MONTHLY" || value === "PRO_ANNUAL";
+}
+
+/**
+ * custom_id is written by our order-creation route as compact JSON
+ * {"userId":"...","plan":"PRO_MONTHLY","promoCode":"X"|"null"} and echoed by
+ * PayPal on capture. Returns the userId/promoCode or nulls when missing.
+ */
+export function parseCustomId(customId: string | null): {
+  userId: string | null;
+  plan: "PRO_MONTHLY" | "PRO_ANNUAL" | null;
+  promoCode: string | null;
+} {
+  const missing = { userId: null, plan: null, promoCode: null };
+  if (!customId) return missing;
+  try {
+    const parsed: unknown = JSON.parse(customId);
+    const record = asRecord(parsed);
+    if (!record) return missing;
+    return {
+      userId: str(record.userId),
+      plan: isPurchasablePlan(record.plan) ? record.plan : null,
+      promoCode: str(record.promoCode),
+    };
+  } catch {
+    return missing;
+  }
+}
+
+export function mapPaypalEvent(event: unknown): MappedPaypalEvent {
+  const record = asRecord(event);
+  const eventType = str(record?.event_type);
+  const eventId = str(record?.id);
+  const resource = asRecord(record?.resource);
+  if (!resource || !eventId) return { kind: "IGNORED" };
+
+  if (eventType === "PAYMENT.CAPTURE.COMPLETED") {
+    const captureId = str(resource.id) ?? "";
+    const orderId =
+      str(asRecord(asRecord(resource.supplementary_data)?.related_ids)?.order_id) ?? "";
+    const customId = str(resource.custom_id);
+    const { userId, plan, promoCode } = parseCustomId(customId);
+    const amountValue = str(asRecord(resource.amount)?.value);
+    return {
+      kind: "CAPTURE_COMPLETED",
+      eventId,
+      captureId,
+      orderId,
+      userId,
+      plan,
+      promoCode,
+      amountCents: amountValue ? Math.round(parseFloat(amountValue) * 100) : 0,
+    };
+  }
+
+  if (eventType === "PAYMENT.CAPTURE.REFUNDED") {
+    return {
+      kind: "CAPTURE_REFUNDED",
+      eventId,
+      refundId: str(resource.id) ?? "",
+      orderId: str(asRecord(asRecord(resource.supplementary_data)?.related_ids)?.order_id),
+    };
+  }
+
+  return { kind: "IGNORED" };
+}

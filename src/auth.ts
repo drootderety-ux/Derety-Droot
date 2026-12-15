@@ -38,23 +38,29 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           ? await compare(password, user.passwordHash)
           : compare(password, "$2a$12$C6UzMDM.H6dfI/f/IKcEeO7ZDZQj1Vp1p2b3c4d5e6f7g8h9i0jK");
 
-        if (!user || !passwordMatches) {
+        // Deactivated accounts authenticate like wrong credentials (Change #1:
+        // admin can switch users off) — no signal that the account exists.
+        if (!user || !user.isActive || !passwordMatches) {
           recordLoginFailure(key);
           return null;
         }
 
         clearLoginFailures(key);
-        return { id: user.id, email: user.email };
+        return { id: user.id, email: user.email, isAdmin: user.isAdmin };
       },
     }),
   ],
   callbacks: {
     jwt({ token, user }) {
-      if (user) token.id = user.id;
+      if (user) {
+        token.id = user.id;
+        token.isAdmin = (user as { isAdmin?: boolean }).isAdmin === true;
+      }
       return token;
     },
     session({ session, token }) {
       if (token.id) session.user.id = token.id as string;
+      session.user.isAdmin = token.isAdmin === true;
       return session;
     },
   },
