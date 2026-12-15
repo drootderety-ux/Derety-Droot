@@ -1,5 +1,13 @@
-import { PageStub } from "@/components/page-stub";
+import { ClientsView } from "./clients-view";
+
+export const metadata = {
+  title: "Clients — QuickQuote",
+};
 
 export default function ClientsPage() {
-  return <PageStub title="Clients" stage={2} description="Client directory with search and soft delete." />;
+  return (
+    <main className="container mx-auto max-w-3xl px-4 py-8">
+      <ClientsView />
+    </main>
+  );
 }

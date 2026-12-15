@@ -146,6 +146,8 @@ async function main() {
       userId: demo.id,
       companyName: "Demo Roofing LLC",
       legalName: "Demo Roofing LLC",
+      taxId: "74-1234567",
+      licenseNumber: "TX-ROOF-004512",
       address: "123 Main St, Austin, TX 78701",
       phone: "+1 (512) 555-0100",
       email: "hello@demoroofing.test",

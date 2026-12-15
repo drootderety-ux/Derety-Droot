@@ -1,7 +1,13 @@
-import { PageStub } from "@/components/page-stub";
+import { CompanySettingsView } from "./company-settings-view";
+
+export const metadata = {
+  title: "Company settings — QuickQuote",
+};
 
 export default function CompanySettingsPage() {
   return (
-    <PageStub title="Company settings" stage={2} description="Company profile, branding, tax and document defaults." />
+    <main className="container mx-auto max-w-3xl px-4 py-8">
+      <CompanySettingsView />
+    </main>
   );
 }
