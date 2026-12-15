@@ -441,7 +441,7 @@ export function CompanySettingsView() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/svg+xml"
+                  accept="image/png,image/jpeg"
                   className="hidden"
                   aria-hidden
                   onChange={(event) => {

@@ -2,10 +2,14 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { clearLoginFailures, isLoginBlocked, loginRateLimitKey, recordLoginFailure } from "@/lib/rate-limit";
+import { clearLoginFailures, loginFailuresExceeded, recordLoginFailure } from "@/lib/rate-limit";
+import { trustedForwardedIp } from "@/lib/client-ip";
 
 function clientIp(req: Request | undefined): string {
-  return req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  // TRUSTED_PROXY_COUNT-aware: with 0 trusted proxies the XFF chain is never
+  // trusted (spoofable), so the limiter key falls back to "unknown" — the
+  // email part of the key still bounds per-account attacks.
+  return trustedForwardedIp(req?.headers.get("x-forwarded-for") ?? null) ?? "unknown";
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -29,8 +33,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const password = typeof credentials?.password === "string" ? credentials.password : "";
         if (!email || !password) return null;
 
-        const key = loginRateLimitKey(clientIp(req), email);
-        if (isLoginBlocked(key)) return null;
+        const key = `${clientIp(req)}:${email}`;
+        if (await loginFailuresExceeded(key)) return null;
 
         const user = await prisma.user.findUnique({ where: { email } });
         // Same bcrypt work on a missing user to avoid leaking existence via timing.

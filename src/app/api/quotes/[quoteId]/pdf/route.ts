@@ -4,6 +4,8 @@ import { ApiError, apiErrorResponse, requireUserId } from "@/lib/api";
 import { getEntitlements } from "@/config/pricing";
 import { pdfPageOptions } from "@/lib/pdf-page";
 import { requestOrigin } from "@/lib/request-origin";
+import { consumeRateLimit } from "@/lib/rate-limit";
+import { acquireRenderSlot, PDF_MAX_CONCURRENT_RENDERS } from "@/lib/pdf-semaphore";
 
 type RouteContext = { params: { quoteId: string } };
 
@@ -15,10 +17,23 @@ const PDF_RENDER_TIMEOUT_MS = 30_000;
  * from the profile (LETTER 8.5x11in / 0.6in, A4 / 15mm); the session cookie
  * is forwarded so Chromium fetches the page as the requesting owner. A
  * Free-plan document carries the watermark inside the rendered page itself.
+ * Owner review item 4: 10 renders per user per hour (DB limiter) and a
+ * global semaphore of 2 concurrent Chromium renders with a 30 s queue —
+ * unbounded renders are the cheapest way to kill the server.
  */
 export async function POST(req: Request, { params }: RouteContext) {
   try {
     const { userId } = await requireUserId();
+
+    // Per-user render budget: 10/hour (each render costs a full Chromium).
+    const limit = await consumeRateLimit("pdfRender", userId);
+    if (!limit.allowed) {
+      return Response.json(
+        { error: { code: "RATE_LIMITED", message: "Too many PDF exports. Please try again later." } },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+      );
+    }
+
     const quote = await prisma.quote.findFirst({
       where: { id: params.quoteId, userId, deletedAt: null },
       select: { id: true, number: true, userId: true },
@@ -36,25 +51,40 @@ export async function POST(req: Request, { params }: RouteContext) {
     const printUrl = `${requestOrigin(req)}/print/${quote.id}`;
     let pdf: Buffer;
     try {
-      const browser = await chromium.launch();
+      const slot = await acquireRenderSlot();
+      if (!slot.ok) {
+        // Queue is full for PDF_QUEUE_TIMEOUT_MS — shed load instead of
+        // piling up browsers. Retry-After points past the queue window.
+        throw new ApiError(
+          503,
+          "PDF_BUSY",
+          `The PDF renderer is busy (max ${PDF_MAX_CONCURRENT_RENDERS} concurrent renders). Please try again shortly.`
+        );
+      }
       try {
-        const context = await browser.newContext({
-          extraHTTPHeaders: {
-            // Forward the owner session so the print view authorizes.
-            ...(req.headers.get("cookie") ? { cookie: req.headers.get("cookie") as string } : {}),
-          },
-        });
-        const page = await context.newPage();
-        await page.goto(printUrl, { waitUntil: "networkidle", timeout: PDF_RENDER_TIMEOUT_MS });
-        pdf = await page.pdf({
-          ...pdfPageOptions(profile?.pageSize),
-          printBackground: true,
-        });
-        await context.close();
+        const browser = await chromium.launch();
+        try {
+          const context = await browser.newContext({
+            extraHTTPHeaders: {
+              // Forward the owner session so the print view authorizes.
+              ...(req.headers.get("cookie") ? { cookie: req.headers.get("cookie") as string } : {}),
+            },
+          });
+          const page = await context.newPage();
+          await page.goto(printUrl, { waitUntil: "networkidle", timeout: PDF_RENDER_TIMEOUT_MS });
+          pdf = await page.pdf({
+            ...pdfPageOptions(profile?.pageSize),
+            printBackground: true,
+          });
+          await context.close();
+        } finally {
+          await browser.close();
+        }
       } finally {
-        await browser.close();
+        slot.release();
       }
     } catch (renderError) {
+      if (renderError instanceof ApiError) throw renderError;
       console.error("PDF render failed", renderError);
       throw new ApiError(500, "PDF_RENDER_FAILED", "Could not render the PDF. Please try again.");
     }

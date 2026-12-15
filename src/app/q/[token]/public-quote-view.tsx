@@ -33,9 +33,11 @@ interface PublicQuoteViewProps {
   initialDecidedAt: string | null;
   initialDecisionByName: string | null;
   initialDecisionComment: string | null;
+  /** Server-side expiry (owner review item 3): expired documents show no buttons. */
+  initialExpired: boolean;
 }
 
-export function PublicQuoteView({ token, document, initialStatus, initialDecidedAt, initialDecisionByName, initialDecisionComment }: PublicQuoteViewProps) {
+export function PublicQuoteView({ token, document, initialStatus, initialDecidedAt, initialDecisionByName, initialDecisionComment, initialExpired }: PublicQuoteViewProps) {
   const t = getDocumentStrings(document.locale);
   const [decision, setDecision] = useState<DecisionState | null>(
     initialStatus === "SENT"
@@ -51,6 +53,7 @@ export function PublicQuoteView({ token, document, initialStatus, initialDecided
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState<"APPROVED" | "REJECTED" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(initialExpired);
   const viewedRef = useRef(false);
 
   // Session-scoped view counter: the server's cookie decides whether this
@@ -78,6 +81,9 @@ export function PublicQuoteView({ token, document, initialStatus, initialDecided
       if (!response.ok) {
         if (body?.error?.code === "DECISION_NAME_REQUIRED") {
           setError(t.decisionErrorNameRequired);
+        } else if (body?.error?.code === "DOCUMENT_EXPIRED") {
+          // The server refused the decision — reflect the expired state.
+          setExpired(true);
         } else {
           setError(t.decisionErrorGeneric);
         }
@@ -114,6 +120,15 @@ export function PublicQuoteView({ token, document, initialStatus, initialDecided
                 {decision.decidedAt ? ` · ${formatDecisionDate(decision.decidedAt, document.locale === "ru" ? "ru-RU" : "en-US")}` : ""}
               </p>
               {decision.decisionComment ? <p className="mt-2 text-sm">{decision.decisionComment}</p> : null}
+            </CardContent>
+          </Card>
+        ) : expired ? (
+          // Owner review item 3: expired documents show the expired state
+          // instead of the decision buttons (server enforces it regardless).
+          <Card>
+            <CardContent className="p-4">
+              <p className="font-medium">{t.expiredTitle}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{t.expiredHint}</p>
             </CardContent>
           </Card>
         ) : (

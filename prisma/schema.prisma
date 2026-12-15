@@ -8,6 +8,10 @@ generator client {
 }
 
 datasource db {
+  // Dev: sqlite. Production (Docker/README "Deployment"): postgresql.
+  // Switching: change provider, point DATABASE_URL at the Postgres URL, and
+  // regenerate migrations from scratch (the SQL dialects differ) —
+  // see README "Switching to PostgreSQL" for the step-by-step.
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }
@@ -299,6 +303,19 @@ model AuditLog {
 
   @@index([action, createdAt])
   @@index([actorUserId, createdAt])
+}
+
+model RateLimitBucket {
+  // "login:<ip>:<email>", "register:<ip>", "forgot:<ip>:<email>",
+  // "qpage:<ip>:<token>", "pdf:<userId>" — see src/lib/rate-limit.ts.
+  key String @id
+  // Start of the current fixed window (epoch-aligned). A request that finds a
+  // stale window resets the row; the conditional updates in rate-limit.ts
+  // make concurrent resets safe.
+  windowStart DateTime
+  count Int @default(0)
+
+  @@index([windowStart])
 }
 
 model AuthToken {
