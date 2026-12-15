@@ -60,3 +60,33 @@ export interface CatalogListResponse {
 export function formatUsd(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
+
+/** Serialized CompanyProfile as returned by /api/settings/company. */
+export interface CompanyProfileDto {
+  id: string;
+  companyName: string;
+  legalName: string | null;
+  taxId: string | null;
+  licenseNumber: string | null;
+  regNumber: string | null;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  bankName: string | null;
+  bankAccount: string | null;
+  bankBic: string | null;
+  corrAccount: string | null;
+  logoUrl: string | null;
+  brandColor: string;
+  currency: string;
+  defaultTaxMode: "NONE" | "EXCLUSIVE" | "INCLUSIVE";
+  defaultTaxRate: number;
+  defaultTaxLabel: string;
+  defaultPaymentTerms: string | null;
+  defaultValidityDays: number;
+  defaultNotes: string | null;
+  numberPrefix: string;
+  pageSize: "LETTER" | "A4";
+  documentLocale: "en" | "ru";
+}

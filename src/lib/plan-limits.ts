@@ -8,21 +8,26 @@ import { prisma } from "@/lib/prisma";
  */
 export async function assertWithinLimit(
   user: EntitlementUser,
-  resource: "clients" | "catalogItems",
+  resource: "clients" | "catalogItems" | "quotes",
   currentCount: number
 ): Promise<void> {
   const entitlements = getEntitlements(user);
   const limit =
-    resource === "clients" ? entitlements.maxClients : entitlements.maxCatalogItems;
+    resource === "clients"
+      ? entitlements.maxClients
+      : resource === "catalogItems"
+        ? entitlements.maxCatalogItems
+        : entitlements.maxQuotesPerMonth;
   if (limit === null || currentCount < limit) return;
 
-  throw new ApiError(
-    402,
-    "PLAN_LIMIT_REACHED",
+  const message =
     resource === "clients"
       ? `You have reached the Free plan limit of ${limit} clients. Upgrade to Pro to add more.`
-      : `You have reached the Free plan limit of ${limit} price list items. Upgrade to Pro to add more.`
-  );
+      : resource === "catalogItems"
+        ? `You have reached the Free plan limit of ${limit} price list items. Upgrade to Pro to add more.`
+        : `You have reached the Free plan limit of ${limit} documents per month. Upgrade to Pro for unlimited documents.`;
+
+  throw new ApiError(402, "PLAN_LIMIT_REACHED", message);
 }
 
 export async function getUserForLimits(userId: string): Promise<EntitlementUser> {
