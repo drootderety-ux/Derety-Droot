@@ -19,6 +19,8 @@ interface CompanyProfileDto {
   phone: string | null;
   email: string | null;
   website: string | null;
+  pageSize: "LETTER" | "A4";
+  documentLocale: "en" | "ru";
 }
 
 const EMPTY_FORM = {
@@ -31,6 +33,8 @@ const EMPTY_FORM = {
   phone: "",
   email: "",
   website: "",
+  pageSize: "LETTER",
+  documentLocale: "en",
 };
 
 type FormState = typeof EMPTY_FORM;
@@ -47,6 +51,8 @@ function toFormState(profile: CompanyProfileDto | null): FormState {
     phone: profile.phone ?? "",
     email: profile.email ?? "",
     website: profile.website ?? "",
+    pageSize: profile.pageSize ?? "LETTER",
+    documentLocale: profile.documentLocale ?? "en",
   };
 }
 
@@ -253,7 +259,35 @@ export function CompanySettingsView() {
                 onChange={(event) => set("website")(event.target.value)}
               />
             </div>
-          </CardContent>
+
+          {/* Document defaults (Изменение ТЗ №1): PDF page size + document language. */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="company-page-size">PDF page size</Label>
+              <select
+                id="company-page-size"
+                value={form.pageSize}
+                onChange={(event) => set("pageSize")(event.target.value)}
+                className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="LETTER">LETTER (8.5×11 in, 0.6 in margins)</option>
+                <option value="A4">A4 (15 mm margins)</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="company-document-locale">Document language</Label>
+              <select
+                id="company-document-locale"
+                value={form.documentLocale}
+                onChange={(event) => set("documentLocale")(event.target.value)}
+                className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="en">English</option>
+                <option value="ru">Русский</option>
+              </select>
+            </div>
+          </div>
+        </CardContent>
         </Card>
 
         {saveError && <p className="text-sm text-destructive">{saveError}</p>}
