@@ -1,0 +1,127 @@
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { ApiError, apiErrorResponse, readJsonBody, requireUserId } from "@/lib/api";
+import { parseBodyOr400 } from "@/lib/api-validation";
+import { quoteUpdateSchema } from "@/lib/validation";
+import { requireOwnedClient } from "@/lib/owned-client";
+import { calculateQuote, type QuoteDocumentInput } from "@/lib/quote-calc";
+
+type RouteContext = { params: { quoteId: string } };
+
+async function requireOwnedQuote(userId: string, quoteId: string) {
+  const quote = await prisma.quote.findFirst({ where: { id: quoteId, userId, deletedAt: null } });
+  if (!quote) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  return quote;
+}
+
+/** GET is not the stage-5 list endpoint — it serves the /quotes/[quoteId]/edit route only. */
+export async function GET(_req: Request, { params }: RouteContext) {
+  try {
+    const { userId } = await requireUserId();
+    const quote = await prisma.quote.findFirst({
+      where: { id: params.quoteId, userId, deletedAt: null },
+      include: { items: { orderBy: { position: "asc" } } },
+    });
+    if (!quote) {
+      throw new ApiError(404, "NOT_FOUND", "Document not found.");
+    }
+    return Response.json({ quote });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+export async function PATCH(req: Request, { params }: RouteContext) {
+  try {
+    const { userId } = await requireUserId();
+    const existing = await requireOwnedQuote(userId, params.quoteId);
+    if (existing.status !== "DRAFT") {
+      // FR-16: APPROVED documents are locked; editing SENT documents lands in stage 5.
+      throw new ApiError(409, "QUOTE_NOT_EDITABLE", "Only drafts can be edited.");
+    }
+
+    const input = parseBodyOr400(await readJsonBody(req), quoteUpdateSchema);
+    if (input.clientId) {
+      await requireOwnedClient(userId, input.clientId);
+    }
+
+    // Server always recalculates from the items — client totals are never trusted.
+    const totals = calculateQuote({
+      items: input.items.map((item) => ({
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        discountPercent: item.discountPercent,
+        taxRate: item.taxRate,
+        isSection: item.isSection,
+      })),
+      discountType: input.discountType,
+      discountValue: input.discountValue,
+      taxMode: input.taxMode,
+      taxRate: input.taxRate,
+    } satisfies QuoteDocumentInput);
+
+    const issueDate = new Date(`${input.issueDate}T00:00:00Z`);
+    const quote = await prisma.$transaction(async (tx) => {
+      const updated = await tx.quote.update({
+        where: { id: existing.id },
+        data: {
+          type: input.type,
+          title: input.title,
+          clientId: input.clientId,
+          issueDate,
+          validUntil: input.validUntil ? new Date(`${input.validUntil}T00:00:00Z`) : null,
+          taxMode: input.taxMode,
+          taxRate: input.taxRate,
+          discountType: input.discountType,
+          discountValue: input.discountValue,
+          notes: input.notes,
+          paymentTerms: input.paymentTerms,
+          subtotal: totals.subtotal,
+          discountTotal: totals.discountTotal,
+          taxTotal: totals.taxTotal,
+          total: totals.total,
+        },
+      });
+      await tx.quoteItem.deleteMany({ where: { quoteId: existing.id } });
+      await tx.quoteItem.createMany({
+        data: input.items.map((item, index) => ({
+          quoteId: existing.id,
+          position: index,
+          catalogItemId: null,
+          name: item.name,
+          description: item.description,
+          unit: item.isSection ? null : item.unit,
+          quantity: item.isSection ? 0 : item.quantity,
+          unitPrice: item.isSection ? 0 : item.unitPrice,
+          discountPercent: item.isSection ? 0 : item.discountPercent,
+          taxRate: item.isSection ? null : item.taxRate,
+          lineTotal: totals.lineItems[index]?.lineTotal ?? 0,
+          isSection: item.isSection,
+        })),
+      });
+      await tx.quoteEvent.create({
+        data: { quoteId: existing.id, type: "UPDATED", meta: { number: updated.number } },
+      });
+      return updated;
+    });
+
+    return Response.json({
+      quote: {
+        id: quote.id,
+        number: quote.number,
+        type: quote.type,
+        status: quote.status,
+        subtotal: quote.subtotal,
+        discountTotal: quote.discountTotal,
+        taxTotal: quote.taxTotal,
+        total: quote.total,
+        currency: quote.currency,
+        issueDate: quote.issueDate.toISOString(),
+      } as const,
+    });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}

@@ -111,4 +111,78 @@ export const companyProfileUpdateSchema = z.object({
     .transform((value) => value ?? null),
 });
 
+// ---------------------------------------------------------------------------
+// Quotes
+// ---------------------------------------------------------------------------
+
+export const quoteTypeSchema = z.enum(["QUOTE", "ESTIMATE"]);
+export const taxModeSchema = z.enum(["NONE", "EXCLUSIVE", "INCLUSIVE"]);
+export const discountTypeSchema = z.enum(["NONE", "PERCENT", "FIXED"]);
+
+/** Nonnegative decimal with at most 3 places (float-safe tolerance). */
+export const quantitySchema = z
+  .number({ invalid_type_error: "Quantity must be a number" })
+  .nonnegative("Quantity must not be negative")
+  .refine((value) => Number.isFinite(value) && Math.abs(Math.round(value * 1000) - value * 1000) < 1e-6, {
+    message: "Quantity supports up to 3 decimal places",
+  })
+  .transform((value) => Math.round(value * 1000) / 1000);
+
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date (YYYY-MM-DD)")
+  .refine((value) => !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime()), "Use a valid date");
+
+const taxRateInput = z
+  .number({ invalid_type_error: "Tax rate must be a number" })
+  .min(0, "Tax rate must be between 0 and 100")
+  .max(100, "Tax rate must be between 0 and 100");
+
+export const quoteItemSchema = z.object({
+  name: z.string().trim().min(1, "Item name is required").max(200, "Name must be at most 200 characters"),
+  description: optionalText(500),
+  unit: optionalText(50),
+  quantity: quantitySchema,
+  unitPrice: z
+    .number({ invalid_type_error: "Price must be a number" })
+    .int("Price must be a whole number of cents")
+    .min(0, "Price must not be negative")
+    .max(1_000_000_000, "Price is too large"),
+  discountPercent: z
+    .number({ invalid_type_error: "Discount must be a number" })
+    .min(0, "Discount must be between 0 and 100")
+    .max(100, "Discount must be between 0 and 100"),
+  taxRate: taxRateInput.nullish().transform((value) => value ?? null),
+  isSection: z.boolean().default(false),
+});
+
+export type QuoteItemInput = z.infer<typeof quoteItemSchema>;
+
+export const quoteCreateSchema = z.object({
+  type: quoteTypeSchema.default("QUOTE"),
+  title: optionalText(200),
+  clientId: z
+    .string()
+    .min(1, "Client is required")
+    .nullish()
+    .transform((value) => value || null),
+  issueDate: isoDate,
+  validUntil: isoDate.nullish().transform((value) => value || null),
+  taxMode: taxModeSchema.default("EXCLUSIVE"),
+  taxRate: taxRateInput.default(0),
+  discountType: discountTypeSchema.default("NONE"),
+  discountValue: z
+    .number({ invalid_type_error: "Discount must be a number" })
+    .min(0, "Discount must not be negative")
+    .max(1_000_000_000, "Discount is too large"),
+  notes: optionalText(3000),
+  paymentTerms: optionalText(2000),
+  items: z.array(quoteItemSchema).min(1, "Add at least one item").max(100, "A document can have at most 100 items"),
+});
+
+export type QuoteCreateInput = z.infer<typeof quoteCreateSchema>;
+
+/** Stage 3 scope: only DRAFT documents are editable, so PATCH is a full replace. */
+export const quoteUpdateSchema = quoteCreateSchema;
+
 export type CompanyProfileUpdateInput = z.infer<typeof companyProfileUpdateSchema>;
