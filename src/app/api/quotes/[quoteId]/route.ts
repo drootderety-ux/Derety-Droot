@@ -125,3 +125,28 @@ export async function PATCH(req: Request, { params }: RouteContext) {
     return apiErrorResponse(error);
   }
 }
+
+
+/**
+ * Soft delete (ТЗ §4.5): hides the document from the dashboard and card but
+ * keeps the row and its event history. Quota is not restored — UsageCounter
+ * is never decremented, so deleting a document does not free a Free-plan slot.
+ */
+export async function DELETE(_req: Request, { params }: RouteContext) {
+  try {
+    const { userId } = await requireUserId();
+    const quote = await prisma.quote.findFirst({
+      where: { id: params.quoteId, userId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!quote) {
+      throw new ApiError(404, "NOT_FOUND", "Document not found.");
+    }
+
+    const deletedAt = new Date();
+    await prisma.quote.update({ where: { id: quote.id }, data: { deletedAt } });
+    return Response.json({ deletedAt: deletedAt.toISOString() });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}

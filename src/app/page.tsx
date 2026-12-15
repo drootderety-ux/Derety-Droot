@@ -1,8 +1,13 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { auth } from "@/auth";
 
-export default function LandingPage() {
+/** Signed-in users land on the dashboard; the marketing page stays public. */
+export default async function LandingPage() {
+  if (await auth()) redirect("/dashboard");
+
   return (
     <main className="flex min-h-screen flex-col">
       <header className="container flex h-16 items-center justify-between">

@@ -1,5 +1,25 @@
-import { PageStub } from "@/components/page-stub";
+import { Suspense } from "react";
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { DashboardView } from "./dashboard-view";
 
-export default function DashboardPage() {
-  return <PageStub title="Dashboard" stage={5} description="Monthly stats, document list, filters, and Free-limit indicator." />;
+export const metadata = {
+  title: "Dashboard — QuickQuote",
+};
+
+/**
+ * Home after login (ТЗ §4.5). The server only guards the session — the data
+ * comes from the API routes so filters and pagination stay client-driven.
+ */
+export default async function DashboardPage() {
+  const userId = (await auth())?.user?.id;
+  if (!userId) redirect("/login");
+
+  return (
+    <main className="container mx-auto max-w-5xl px-4 py-8">
+      <Suspense fallback={null}>
+        <DashboardView />
+      </Suspense>
+    </main>
+  );
 }
