@@ -32,17 +32,24 @@ jobs:
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-${{ runner.os }}-
 
+      # The base starts bare (README-only), so guard the app checks on
+      # package.json existing; they run fully once the app lands via PR #1.
       - name: Install dependencies
+        if: hashFiles('package.json') != ''
         run: pnpm install --frozen-lockfile
 
       - name: Generate Prisma client
+        if: hashFiles('package.json') != ''
         run: pnpm db:generate
 
       - name: Lint
+        if: hashFiles('package.json') != ''
         run: pnpm lint
 
       - name: Typecheck
+        if: hashFiles('package.json') != ''
         run: pnpm typecheck
 
       - name: Test
+        if: hashFiles('package.json') != ''
         run: pnpm test
