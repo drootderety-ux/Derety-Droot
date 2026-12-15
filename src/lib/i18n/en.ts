@@ -1,0 +1,90 @@
+/**
+ * Minimal en-US UI dictionary. Full i18n (ru + extraction) lands in Stage 7;
+ * until then all user-facing strings live here so they are greppable and
+ * ready to move into a proper i18n setup.
+ */
+export const en = {
+  common: {
+    add: "Add",
+    save: "Save",
+    cancel: "Cancel",
+    delete: "Delete",
+    edit: "Edit",
+    archive: "Archive",
+    restore: "Restore",
+    search: "Search",
+    loading: "Loading…",
+    retry: "Try again",
+    close: "Close",
+    confirmDelete: "Are you sure? This cannot be undone from the list.",
+  },
+
+  clients: {
+    title: "Clients",
+    subtitle: "People and businesses you create quotes for.",
+    addFirst: "Add your first client",
+    addClient: "Add client",
+    editClient: "Edit client",
+    quickAdd: "Quick add",
+    searchPlaceholder: "Search by name, email, or phone",
+    sortName: "By name",
+    sortNewest: "Newest first",
+    empty: "No clients yet",
+    emptySearch: "No clients match your search",
+    name: "Name",
+    nameRequired: "Name is required",
+    contactPerson: "Contact person",
+    email: "Email",
+    phone: "Phone",
+    address: "Address",
+    taxId: "Tax ID",
+    notes: "Notes",
+    documents: "Documents",
+    approvedTotal: "Approved total",
+    noDocuments: "No documents for this client yet.",
+    deleteConfirm: `Delete this client? Their documents stay in your account, but the client disappears from the list.`,
+    deleted: "Client deleted",
+    saved: "Client saved",
+    limitReached: "Free plan limit reached",
+  },
+
+  catalog: {
+    title: "Price list",
+    subtitle: "Services and items you add to quotes.",
+    addFirst: "Add your first item",
+    addItem: "Add item",
+    editItem: "Edit item",
+    searchPlaceholder: "Search by name, category, or description",
+    filterActive: "Active",
+    filterArchived: "Archive",
+    empty: "No items yet",
+    emptySearch: "No items match your search",
+    name: "Name",
+    description: "Description",
+    unit: "Unit",
+    unitPrice: "Price (USD)",
+    taxRate: "Tax rate (%)",
+    taxRateOptional: "Tax rate (%) — optional",
+    category: "Category",
+    archivedBadge: "Archived",
+    usageBanner: (used: number, limit: number) => `${used} of ${limit} items used on the Free plan`,
+    limitReached: "Free plan limit reached",
+    saved: "Item saved",
+  },
+
+  settings: {
+    company: {
+      title: "Company settings",
+      subtitle: "Company profile, branding, tax and document defaults.",
+      licenseNumber: "License number",
+      saved: "Company profile saved",
+    },
+  },
+
+  errors: {
+    network: "Connection problem. Check your internet and try again.",
+    unauthorized: "Please sign in to continue.",
+    planLimit: "You have reached the Free plan limit. Upgrade to Pro for more.",
+    generic: "Something went wrong. Please try again.",
+  },
+} as const;

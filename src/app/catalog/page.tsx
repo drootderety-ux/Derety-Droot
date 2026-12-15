@@ -1,5 +1,13 @@
-import { PageStub } from "@/components/page-stub";
+import { CatalogView } from "./catalog-view";
+
+export const metadata = {
+  title: "Price list — QuickQuote",
+};
 
 export default function CatalogPage() {
-  return <PageStub title="Price list" stage={2} description="Catalog items with search, archive, and Free-plan limits." />;
+  return (
+    <main className="container mx-auto max-w-3xl px-4 py-8">
+      <CatalogView />
+    </main>
+  );
 }

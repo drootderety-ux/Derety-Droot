@@ -47,6 +47,7 @@ model CompanyProfile {
   companyName String
   legalName   String?
   taxId       String?
+  licenseNumber String?
   regNumber   String?
   address     String?
   phone       String?
