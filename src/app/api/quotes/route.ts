@@ -7,6 +7,104 @@ import { assertWithinLimit, getUserForLimits } from "@/lib/plan-limits";
 import { requireOwnedClient } from "@/lib/owned-client";
 import { usagePeriod } from "@/lib/usage-period";
 import { calculateQuote, type QuoteDocumentInput } from "@/lib/quote-calc";
+import { snapshotField } from "@/lib/quote-document-data";
+import { parseQuoteListQuery, QUOTE_STATUSES, type QuoteStatus } from "@/lib/quote-filters";
+import { monthRangeFromPeriod } from "@/lib/quote-summary";
+import type { QuoteListItemDto } from "@/lib/quote-view-types";
+
+const LIST_PAGE_SIZE = 20;
+
+/**
+ * Document list for the dashboard (ТЗ §4.5): the owner's documents with
+ * pagination, multi-select status filter, search by number/title/client name,
+ * and sorting. Client name is matched through the live Client relation —
+ * SQLite cannot query inside the Json snapshot — so documents whose client
+ * was later deleted respond to number/title search only.
+ */
+export async function GET(req: Request) {
+  try {
+    const { userId } = await requireUserId();
+    const listQuery = parseQuoteListQuery(new URL(req.url).searchParams);
+
+    const where: Prisma.QuoteWhereInput = { userId, deletedAt: null };
+    if (listQuery.month) {
+      const range = monthRangeFromPeriod(listQuery.month);
+      if (range) where.issueDate = { gte: range.start, lt: range.end };
+    }
+    if (listQuery.search) {
+      where.OR = [
+        { number: { contains: listQuery.search } },
+        { title: { contains: listQuery.search } },
+        { client: { name: { contains: listQuery.search } } },
+      ];
+    }
+
+    // Status counts ignore the status filter itself, so the filter chips
+    // always show how many documents each status holds for the current
+    // search and month.
+    const countWhere: Prisma.QuoteWhereInput = { ...where };
+    if (listQuery.statuses.length > 0) where.status = { in: listQuery.statuses };
+
+    const [quotes, total, statusGroups] = await Promise.all([
+      prisma.quote.findMany({
+        where,
+        orderBy: { [listQuery.sort]: listQuery.sortDir },
+        skip: (listQuery.page - 1) * LIST_PAGE_SIZE,
+        take: LIST_PAGE_SIZE,
+        select: {
+          id: true,
+          number: true,
+          type: true,
+          status: true,
+          title: true,
+          clientSnapshot: true,
+          total: true,
+          currency: true,
+          issueDate: true,
+          validUntil: true,
+          viewCount: true,
+          publicEnabled: true,
+          sentAt: true,
+          lastViewedAt: true,
+          decidedAt: true,
+          decisionByName: true,
+        },
+      }),
+      prisma.quote.count({ where }),
+      prisma.quote.groupBy({ by: ["status"], where: countWhere, _count: { _all: true } }),
+    ]);
+
+    const statusCounts: Record<QuoteStatus, number> = { DRAFT: 0, SENT: 0, APPROVED: 0, REJECTED: 0 };
+    for (const group of statusGroups) {
+      if ((QUOTE_STATUSES as readonly string[]).includes(group.status)) {
+        statusCounts[group.status as QuoteStatus] = group._count._all;
+      }
+    }
+
+    const items: QuoteListItemDto[] = quotes.map((quote) => ({
+      id: quote.id,
+      number: quote.number,
+      type: quote.type === "ESTIMATE" ? "ESTIMATE" : "QUOTE",
+      status: quote.status as QuoteStatus,
+      title: quote.title,
+      clientName: snapshotField(quote.clientSnapshot, "name"),
+      total: quote.total,
+      currency: quote.currency,
+      issueDate: quote.issueDate.toISOString(),
+      validUntil: quote.validUntil?.toISOString() ?? null,
+      viewCount: quote.viewCount,
+      publicEnabled: quote.publicEnabled,
+      sentAt: quote.sentAt?.toISOString() ?? null,
+      lastViewedAt: quote.lastViewedAt?.toISOString() ?? null,
+      decidedAt: quote.decidedAt?.toISOString() ?? null,
+      decisionByName: quote.decisionByName,
+    }));
+
+    return Response.json({ items, total, page: listQuery.page, pageSize: LIST_PAGE_SIZE, statusCounts });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
 
 /**
  * Free-plan gate for document creation. Counted from UsageCounter, which is

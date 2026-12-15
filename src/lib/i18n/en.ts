@@ -157,6 +157,100 @@ export const en = {
     savedToast: "Document saved",
   },
 
+  dashboard: {
+    title: "Dashboard",
+    subtitle: "Your quotes and estimates at a glance.",
+    newDocument: "New document",
+
+    cardCreated: "Created this month",
+    cardCreatedUnlimited: (used: number) => `${used} created`,
+    cardCreatedLimited: (used: number, limit: number) => `${used} of ${limit}`,
+    limitReachedBanner:
+      "You have used all documents available on the Free plan this month. Upgrade to Pro to create unlimited documents.",
+    upgrade: "Upgrade to Pro",
+
+    cardIssued: "Issued this month",
+    cardApproved: "Approved this month",
+    cardAwaiting: "Awaiting decision",
+    documentsCount: (count: number) => (count === 1 ? "1 document" : `${count} documents`),
+
+    searchPlaceholder: "Search by number, title, or client",
+    filterAll: "All",
+    sortBy: "Sort",
+    sortCreatedAt: "Newest",
+    sortIssueDate: "By issue date",
+    sortTotal: "By amount",
+    sortNumber: "By number",
+    sortAsc: "Ascending",
+    sortDesc: "Descending",
+    month: "Month",
+    monthAll: "All months",
+
+    columnNumber: "Number",
+    columnType: "Type",
+    columnClient: "Client",
+    columnStatus: "Status",
+    columnTotal: "Total",
+    columnIssueDate: "Issued",
+    columnViews: "Views",
+
+    viewsCount: (count: number) => (count === 1 ? "1 view" : `${count} views`),
+    lastView: (at: string) => `Last viewed ${at}`,
+    neverViewed: "Not viewed yet",
+    expired: "Expired",
+
+    empty: "No documents yet",
+    emptySearch: "No documents match your filters",
+    emptyHint: "Create your first quote or estimate to get started.",
+
+    paginationPrev: "Previous",
+    paginationNext: "Next",
+    paginationOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
+
+    actionsTitle: "Actions",
+    actionEdit: "Edit draft",
+    actionOpen: "Open document",
+    actionShare: "Share link",
+    actionPdf: "Download PDF",
+    actionReopen: "Back to sent",
+    actionDelete: "Delete",
+    deleteConfirmTitle: "Delete document?",
+    deleteConfirmBody:
+      "The document disappears from your dashboard. Its record and history are kept, but the Free-plan quota is not restored.",
+    actionFailed: "Action failed. Please try again.",
+
+    statusDRAFT: "Draft",
+    statusSENT: "Sent",
+    statusAPPROVED: "Approved",
+    statusREJECTED: "Rejected",
+    typeQUOTE: "Quote",
+    typeESTIMATE: "Estimate",
+  },
+
+  document: {
+    backToDashboard: "Back to dashboard",
+    decision: "Client decision",
+    decisionBy: (name: string) => `by ${name}`,
+    decidedAt: (at: string) => `Decided ${at}`,
+    noDecision: "No decision yet",
+    timeline: "History",
+    timelineEmpty: "No events yet.",
+    publicLink: "Public link",
+    publicLinkOn: "Public link enabled",
+    publicLinkOff: "Public link disabled",
+  },
+
+  events: {
+    CREATED: "Created",
+    UPDATED: "Updated",
+    SENT: "Sent to client",
+    VIEWED: "Viewed by client",
+    APPROVED: "Approved",
+    REJECTED: "Rejected",
+    REOPENED: "Reopened",
+    PDF_DOWNLOADED: "PDF downloaded",
+  },
+
   errors: {
     network: "Connection problem. Check your internet and try again.",
     unauthorized: "Please sign in to continue.",

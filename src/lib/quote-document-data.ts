@@ -49,7 +49,7 @@ export interface DocumentSourceQuote {
 }
 
 /** Snapshots are Prisma Json; reads are defensive by shape, not by casting blindly. */
-function snapshotField(snapshot: unknown, key: string): string | null {
+export function snapshotField(snapshot: unknown, key: string): string | null {
   if (!snapshot || typeof snapshot !== "object") return null;
   const value = (snapshot as Record<string, unknown>)[key];
   return typeof value === "string" && value !== "" ? value : null;
