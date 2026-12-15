@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError } from "@/lib/api-client";
-import { en } from "@/lib/i18n/en";
+import { useLocale } from "@/components/locale-provider";
 import { calculateQuote, type QuoteTotals, type TaxMode } from "@/lib/quote-calc";
 import {
   addDaysIso,
@@ -161,6 +161,7 @@ interface QuoteEditorProps {
 }
 
 export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
+  const { t } = useLocale();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -241,7 +242,7 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
         }
       } catch (error) {
         if (!cancelled) {
-          setLoadError(error instanceof ApiClientError ? error.message : en.errors.generic);
+          setLoadError(error instanceof ApiClientError ? error.message : t.errors.generic);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -251,7 +252,7 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
     return () => {
       cancelled = true;
     };
-  }, [mode, quoteId]);
+  }, [mode, quoteId, t.errors.generic]);
 
   const patchDoc = useCallback((patch: Partial<EditorDocumentState>) => {
     setDoc((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -368,14 +369,14 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
   const previewItems: DocumentItemView[] = useMemo(() => {
     if (!doc) return [];
     return doc.items.map((item, index) => ({
-      name: item.isSection ? item.name || en.quotes.sectionTitle : item.name || "—",
+      name: item.isSection ? item.name || t.quotes.sectionTitle : item.name || "—",
       unit: item.isSection ? null : item.unit.trim() || null,
       quantity: item.isSection ? 0 : Number(item.quantity.replace(",", ".")) || 0,
       unitPrice: item.isSection ? 0 : parseDollarsToMinorUnits(item.unitPrice) ?? 0,
       lineTotal: totals.lineItems[index]?.lineTotal ?? 0,
       isSection: item.isSection,
     }));
-  }, [doc, totals.lineItems]);
+  }, [doc, totals.lineItems, t.quotes.sectionTitle]);
 
   if (loading) {
     return (
@@ -391,9 +392,9 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
     return (
       <Card>
         <CardContent className="flex flex-col items-start gap-3 p-6">
-          <p className="text-sm text-destructive">{loadError ?? en.errors.generic}</p>
+          <p className="text-sm text-destructive">{loadError ?? t.errors.generic}</p>
           <Button variant="outline" className="h-11" onClick={() => router.refresh()}>
-            <RefreshCw className="h-4 w-4" aria-hidden /> {en.common.retry}
+            <RefreshCw className="h-4 w-4" aria-hidden /> {t.common.retry}
           </Button>
         </CardContent>
       </Card>
@@ -404,10 +405,10 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
     return (
       <Card>
         <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
-          <p className="font-medium">{en.quotes.limitReachedTitle}</p>
-          <p className="max-w-md text-sm text-muted-foreground">{en.quotes.limitReachedBody}</p>
+          <p className="font-medium">{t.quotes.limitReachedTitle}</p>
+          <p className="max-w-md text-sm text-muted-foreground">{t.quotes.limitReachedBody}</p>
           <Button className="h-11" onClick={() => router.push("/pricing")}>
-            {en.errors.planLimit}
+            {t.errors.planLimit}
           </Button>
           <Link href="/dashboard" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
             Back to dashboard
@@ -424,18 +425,18 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
       {/* Top bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{mode === "edit" ? en.quotes.editTitle : en.quotes.newTitle}</h1>
+          <h1 className="text-xl font-semibold">{mode === "edit" ? t.quotes.editTitle : t.quotes.newTitle}</h1>
           {savedNumber ? <p className="text-sm text-muted-foreground">#{savedNumber}</p> : null}
         </div>
         <div className="flex items-center gap-3">
           <SaveStatusIndicator state={saveState} />
           {savedQuoteId ? <ShareQuoteButton quoteId={savedQuoteId} /> : null}
           <Button className="h-11" disabled={!canSave || saveState === "saving"} onClick={() => void save()}>
-            {en.quotes.saveDraft}
+            {t.quotes.saveDraft}
           </Button>
         </div>
       </div>
-      {!canSave ? <p className="text-sm text-amber-600">{en.quotes.needItemHint}</p> : null}
+      {!canSave ? <p className="text-sm text-amber-600">{t.quotes.needItemHint}</p> : null}
 
       {/* Mobile editor/preview switch (ТЗ §6.4) */}
       <MobilePreviewTabs
@@ -460,15 +461,16 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
 }
 
 function SaveStatusIndicator({ state }: { state: SaveState }) {
+  const { t } = useLocale();
   const label =
     state === "saving"
-      ? en.quotes.savingState
+      ? t.quotes.savingState
       : state === "saved"
-        ? en.quotes.savedState
+        ? t.quotes.savedState
         : state === "error"
-          ? en.quotes.saveFailedState
+          ? t.quotes.saveFailedState
           : state === "dirty"
-            ? en.quotes.unsavedState
+            ? t.quotes.unsavedState
             : null;
   if (!label) return null;
   return (
@@ -507,8 +509,9 @@ function EditorForm({
   removeItem,
   moveItem,
 }: EditorFormProps) {
+  const { t } = useLocale();
   const discountInputLabel =
-    doc.discountType === "PERCENT" ? en.quotes.discountPercentLabel : doc.discountType === "FIXED" ? en.quotes.discountFixedLabel : "";
+    doc.discountType === "PERCENT" ? t.quotes.discountPercentLabel : doc.discountType === "FIXED" ? t.quotes.discountFixedLabel : "";
 
   return (
     <div className="space-y-4">
@@ -516,33 +519,33 @@ function EditorForm({
       <Card>
         <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
           <div className="space-y-1">
-            <Label htmlFor="quote-type">{en.quotes.type}</Label>
+            <Label htmlFor="quote-type">{t.quotes.type}</Label>
             <select
               id="quote-type"
               value={doc.type}
               onChange={(event) => patchDoc({ type: event.target.value as EditorDocumentState["type"] })}
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
-              <option value="QUOTE">{en.quotes.typeQuote}</option>
-              <option value="ESTIMATE">{en.quotes.typeEstimate}</option>
+              <option value="QUOTE">{t.quotes.typeQuote}</option>
+              <option value="ESTIMATE">{t.quotes.typeEstimate}</option>
             </select>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="quote-title">{en.quotes.title}</Label>
+            <Label htmlFor="quote-title">{t.quotes.title}</Label>
             <Input
               id="quote-title"
               value={doc.title}
               onChange={(event) => patchDoc({ title: event.target.value })}
-              placeholder={en.quotes.titlePlaceholder}
+              placeholder={t.quotes.titlePlaceholder}
               maxLength={200}
             />
           </div>
           <div className="space-y-1 sm:col-span-2">
-            <Label>{en.quotes.client}</Label>
+            <Label>{t.quotes.client}</Label>
             <QuoteClientPicker selected={doc.client} onSelect={(client) => patchDoc({ client })} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="quote-issue-date">{en.quotes.issueDate}</Label>
+            <Label htmlFor="quote-issue-date">{t.quotes.issueDate}</Label>
             <Input
               id="quote-issue-date"
               type="date"
@@ -551,7 +554,7 @@ function EditorForm({
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="quote-valid-until">{en.quotes.validUntil}</Label>
+            <Label htmlFor="quote-valid-until">{t.quotes.validUntil}</Label>
             <Input
               id="quote-valid-until"
               type="date"
@@ -568,7 +571,7 @@ function EditorForm({
                   className="h-8"
                   onClick={() => patchDoc({ validUntil: addDaysIso(doc.issueDate, days) })}
                 >
-                  {en.quotes.validityDays(days)}
+                  {t.quotes.validityDays(days)}
                 </Button>
               ))}
             </div>
@@ -580,19 +583,19 @@ function EditorForm({
       <Card>
         <CardContent className="space-y-3 p-4">
           <div className="flex items-center justify-between">
-            <p className="font-medium">{en.quotes.items}</p>
+            <p className="font-medium">{t.quotes.items}</p>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" className="h-9" onClick={addSection}>
-                {en.quotes.addSection}
+                {t.quotes.addSection}
               </Button>
               <Button variant="outline" size="sm" className="h-9" onClick={addItem} disabled={doc.items.length >= 100}>
-                <Plus className="h-4 w-4" aria-hidden /> {en.quotes.addItem}
+                <Plus className="h-4 w-4" aria-hidden /> {t.quotes.addItem}
               </Button>
             </div>
           </div>
 
           {doc.items.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">{en.quotes.noItems}</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">{t.quotes.noItems}</p>
           ) : (
             <div className="space-y-2 md:space-y-1">
               {doc.items.map((item, index) => (
@@ -615,23 +618,23 @@ function EditorForm({
           {/* Footer totals — same numbers the preview shows */}
           <div className="space-y-1 border-t border-border pt-3 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">{en.quotes.subtotal}</span>
+              <span className="text-muted-foreground">{t.quotes.subtotal}</span>
               <span className="tabular-nums">{(totals.subtotal / 100).toFixed(2)}</span>
             </div>
             {totals.discountTotal > 0 ? (
               <div className="flex justify-between text-muted-foreground">
-                <span>{en.quotes.discountRow}</span>
+                <span>{t.quotes.discountRow}</span>
                 <span className="tabular-nums">−{(totals.discountTotal / 100).toFixed(2)}</span>
               </div>
             ) : null}
             {totals.taxBreakdown.map((group) => (
               <div key={group.rate} className="flex justify-between">
-                <span className="text-muted-foreground">{en.quotes.taxPerRate(group.rate, group.tax)}</span>
+                <span className="text-muted-foreground">{t.quotes.taxPerRate(group.rate, group.tax)}</span>
                 <span className="tabular-nums">{(group.tax / 100).toFixed(2)}</span>
               </div>
             ))}
             <div className="flex justify-between border-t border-border pt-2 text-base font-semibold">
-              <span>{en.quotes.totalRow}</span>
+              <span>{t.quotes.totalRow}</span>
               <span className="tabular-nums">{(totals.total / 100).toFixed(2)}</span>
             </div>
           </div>
@@ -642,7 +645,7 @@ function EditorForm({
       <Card>
         <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="quote-discount-type">{en.quotes.discountLabel}</Label>
+            <Label htmlFor="quote-discount-type">{t.quotes.discountLabel}</Label>
             <select
               id="quote-discount-type"
               value={doc.discountType}
@@ -651,9 +654,9 @@ function EditorForm({
               }
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
-              <option value="NONE">{en.quotes.discountNone}</option>
-              <option value="PERCENT">{en.quotes.discountPercentLabel}</option>
-              <option value="FIXED">{en.quotes.discountFixedLabel}</option>
+              <option value="NONE">{t.quotes.discountNone}</option>
+              <option value="PERCENT">{t.quotes.discountPercentLabel}</option>
+              <option value="FIXED">{t.quotes.discountFixedLabel}</option>
             </select>
             {discountInputLabel ? (
               <div className="space-y-1">
@@ -668,20 +671,20 @@ function EditorForm({
             ) : null}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="quote-tax-mode">{en.quotes.taxModeLabel}</Label>
+            <Label htmlFor="quote-tax-mode">{t.quotes.taxModeLabel}</Label>
             <select
               id="quote-tax-mode"
               value={doc.taxMode}
               onChange={(event) => patchDoc({ taxMode: event.target.value as TaxMode })}
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
-              <option value="NONE">{en.quotes.taxNone}</option>
-              <option value="EXCLUSIVE">{en.quotes.taxExclusive}</option>
-              <option value="INCLUSIVE">{en.quotes.taxInclusive}</option>
+              <option value="NONE">{t.quotes.taxNone}</option>
+              <option value="EXCLUSIVE">{t.quotes.taxExclusive}</option>
+              <option value="INCLUSIVE">{t.quotes.taxInclusive}</option>
             </select>
             {taxModeHidden ? null : (
               <div className="space-y-1">
-                <Label htmlFor="quote-tax-rate">{en.quotes.taxRateLabel}</Label>
+                <Label htmlFor="quote-tax-rate">{t.quotes.taxRateLabel}</Label>
                 <Input
                   id="quote-tax-rate"
                   value={doc.taxRate}
@@ -698,18 +701,18 @@ function EditorForm({
       <Card>
         <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
           <div className="space-y-1">
-            <Label htmlFor="quote-notes">{en.quotes.notes}</Label>
+            <Label htmlFor="quote-notes">{t.quotes.notes}</Label>
             <Textarea
               id="quote-notes"
               value={doc.notes}
               onChange={(event) => patchDoc({ notes: event.target.value.slice(0, 3000) })}
-              placeholder={en.quotes.notesPlaceholder}
+              placeholder={t.quotes.notesPlaceholder}
               rows={4}
             />
             <p className="text-xs text-muted-foreground">{doc.notes.length}/3000</p>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="quote-payment-terms">{en.quotes.paymentTerms}</Label>
+            <Label htmlFor="quote-payment-terms">{t.quotes.paymentTerms}</Label>
             <Textarea
               id="quote-payment-terms"
               value={doc.paymentTerms}
@@ -779,6 +782,7 @@ function PreviewPane({
 }
 
 function MobilePreviewTabs({ editor, preview }: { editor: React.ReactNode; preview: React.ReactNode }) {
+  const { t } = useLocale();
   const [tab, setTab] = useState<"editor" | "preview">("editor");
 
   return (
@@ -794,7 +798,7 @@ function MobilePreviewTabs({ editor, preview }: { editor: React.ReactNode; previ
             aria-selected={tab === value}
             onClick={() => setTab(value)}
           >
-            {value === "editor" ? en.quotes.editorTab : en.quotes.previewTab}
+            {value === "editor" ? t.quotes.editorTab : t.quotes.previewTab}
           </Button>
         ))}
       </div>

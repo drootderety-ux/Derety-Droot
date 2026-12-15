@@ -1,4 +1,5 @@
 import { ClientsView } from "./clients-view";
+import { AppShell } from "@/components/app-shell";
 
 export const metadata = {
   title: "Clients — QuickQuote",
@@ -6,8 +7,10 @@ export const metadata = {
 
 export default function ClientsPage() {
   return (
-    <main className="container mx-auto max-w-3xl px-4 py-8">
-      <ClientsView />
-    </main>
+    <AppShell>
+      <main className="container mx-auto max-w-3xl px-4 py-8">
+        <ClientsView />
+      </main>
+    </AppShell>
   );
 }

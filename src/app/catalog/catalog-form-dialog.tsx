@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError } from "@/lib/api-client";
 import type { CatalogItemDto } from "@/lib/directory-types";
-import { en } from "@/lib/i18n/en";
+import { useLocale } from "@/components/locale-provider";
 
 interface CatalogFormDialogProps {
   open: boolean;
@@ -52,6 +52,7 @@ export function parseDollarsToCents(input: string): number | null {
 }
 
 export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: CatalogFormDialogProps) {
+  const { t } = useLocale();
   const isEdit = Boolean(item);
   const [form, setForm] = useState<FormState>(() => toFormState(item));
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -100,7 +101,7 @@ export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: Catalog
       onOpenChange(false);
       if (!isEdit) setForm(toFormState());
     } catch (error) {
-      setSubmitError(error instanceof ApiClientError ? error.message : en.errors.generic);
+      setSubmitError(error instanceof ApiClientError ? error.message : t.errors.generic);
     } finally {
       setSaving(false);
     }
@@ -120,12 +121,12 @@ export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: Catalog
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{isEdit ? en.catalog.editItem : en.catalog.addItem}</DialogTitle>
+          <DialogTitle>{isEdit ? t.catalog.editItem : t.catalog.addItem}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div className="space-y-2">
-            <Label htmlFor="catalog-name">{en.catalog.name} *</Label>
+            <Label htmlFor="catalog-name">{t.catalog.name} *</Label>
             <Input
               id="catalog-name"
               className="h-11"
@@ -138,7 +139,7 @@ export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: Catalog
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="catalog-description">{en.catalog.description}</Label>
+            <Label htmlFor="catalog-description">{t.catalog.description}</Label>
             <Textarea
               id="catalog-description"
               maxLength={500}
@@ -149,7 +150,7 @@ export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: Catalog
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="catalog-price">{en.catalog.unitPrice} *</Label>
+              <Label htmlFor="catalog-price">{t.catalog.unitPrice} *</Label>
               <Input
                 id="catalog-price"
                 className="h-11"
@@ -160,7 +161,7 @@ export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: Catalog
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="catalog-unit">{en.catalog.unit}</Label>
+              <Label htmlFor="catalog-unit">{t.catalog.unit}</Label>
               <Input
                 id="catalog-unit"
                 className="h-11"
@@ -174,7 +175,7 @@ export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: Catalog
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="catalog-tax">{en.catalog.taxRateOptional}</Label>
+              <Label htmlFor="catalog-tax">{t.catalog.taxRateOptional}</Label>
               <Input
                 id="catalog-tax"
                 className="h-11"
@@ -185,7 +186,7 @@ export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: Catalog
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="catalog-category">{en.catalog.category}</Label>
+              <Label htmlFor="catalog-category">{t.catalog.category}</Label>
               <Input
                 id="catalog-category"
                 className="h-11"
@@ -201,10 +202,10 @@ export function CatalogFormDialog({ open, onOpenChange, item, onSaved }: Catalog
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" className="h-11" onClick={() => onOpenChange(false)}>
-              {en.common.cancel}
+              {t.common.cancel}
             </Button>
             <Button type="submit" className="h-11" disabled={saving}>
-              {saving ? en.common.loading : en.common.save}
+              {saving ? t.common.loading : t.common.save}
             </Button>
           </div>
         </form>

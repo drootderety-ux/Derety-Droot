@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import type { QuoteStatus } from "@/lib/quote-filters";
 import type { QuoteType } from "@/lib/quote-view-types";
-import { en } from "@/lib/i18n/en";
+import { useLocale } from "@/components/locale-provider";
 
 /** Colored status badge — the same mapping on the dashboard and the card. */
 const STATUS_CLASS: Record<QuoteStatus, string> = {
@@ -12,22 +12,24 @@ const STATUS_CLASS: Record<QuoteStatus, string> = {
   REJECTED: "border-transparent bg-red-100 text-red-800",
 };
 
-const STATUS_LABEL: Record<QuoteStatus, string> = {
-  DRAFT: en.dashboard.statusDRAFT,
-  SENT: en.dashboard.statusSENT,
-  APPROVED: en.dashboard.statusAPPROVED,
-  REJECTED: en.dashboard.statusREJECTED,
-};
-
 export function QuoteStatusBadge({ status }: { status: QuoteStatus }) {
-  return <Badge className={cn(STATUS_CLASS[status])}>{STATUS_LABEL[status]}</Badge>;
+  const { t } = useLocale();
+  return <Badge className={cn(STATUS_CLASS[status])}>{t.dashboard[`status${status}`]}</Badge>;
 }
 
 export function QuoteTypeBadge({ type }: { type: QuoteType }) {
-  return <Badge variant="outline">{type === "ESTIMATE" ? en.dashboard.typeESTIMATE : en.dashboard.typeQUOTE}</Badge>;
+  const { t } = useLocale();
+  return <Badge variant="outline">{type === "ESTIMATE" ? t.dashboard.typeESTIMATE : t.dashboard.typeQUOTE}</Badge>;
 }
 
 /** Validity window passed while the document is still awaiting a decision. */
 export function ExpiredBadge() {
-  return <Badge className="border-transparent bg-red-100 text-red-800">{en.dashboard.expired}</Badge>;
+  const { t } = useLocale();
+  return <Badge className="border-transparent bg-red-100 text-red-800">{t.expiry.expired}</Badge>;
+}
+
+/** Inside the reminder window (Этап 7): deadline is close but not passed. */
+export function ExpiringSoonBadge({ daysLeft }: { daysLeft: number }) {
+  const { t } = useLocale();
+  return <Badge className="border-transparent bg-amber-100 text-amber-800">{t.expiry.expiresSoon(daysLeft)}</Badge>;
 }

@@ -1,6 +1,7 @@
 # QuickQuote
 
 Quote & estimate generator SaaS for small businesses and contractors (US market).
+MVP complete — all seven build stages are merged.
 
 ## Stack
 
@@ -13,16 +14,10 @@ Quote & estimate generator SaaS for small businesses and contractors (US market)
 ## Run
 
 ```bash
-pnpm i && pnpm db:migrate && pnpm dev
-```
-
-The first run creates the SQLite database (`prisma/dev.db`), applies migrations, and
-starts the dev server on http://localhost:3000.
-
-Seed the demo data (idempotent — safe to run repeatedly):
-
-```bash
-pnpm db:seed
+pnpm i
+pnpm db:migrate   # apply Prisma migrations (creates prisma/dev.db)
+pnpm db:seed      # optional: demo data (idempotent — safe to run repeatedly)
+pnpm dev          # http://localhost:3000
 ```
 
 ### Seed accounts
@@ -34,12 +29,12 @@ pnpm db:seed
 
 ## Environment
 
-Copy `.env.example` to `.env` and adjust:
+Copy `.env.example` to `.env`. Every variable is commented there; the short version:
 
-- `DATABASE_URL` — SQLite file URL (`file:./dev.db`)
-- `AUTH_SECRET` — Auth.js secret (`openssl rand -base64 32`)
-- `BILLING_MODE` — `mock` | `manual` | `paypal` (billing itself lands in Stage 6)
-- `PAYPAL_ENV`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID` — PayPal Orders API v2 credentials
+- `DATABASE_URL` — SQLite file URL for dev (`file:./dev.db`); a PostgreSQL URL in production.
+- `AUTH_SECRET` — Auth.js secret; generate with `openssl rand -base64 32`.
+- `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` / `PAYPAL_WEBHOOK_ID` / `PAYPAL_ENV` / `PAYPAL_API_BASE` — PayPal one-time payment credentials. Without them the billing routes answer `503 BILLING_NOT_CONFIGURED` and the UI shows a friendly message.
+- `PAYPAL_MOCK` — set to `1` to enable the mock capture endpoint for dev/tests/smoke. **Never enable in production.**
 
 ## Checks
 
@@ -47,32 +42,56 @@ Copy `.env.example` to `.env` and adjust:
 pnpm lint        # ESLint (next/core-web-vitals + prettier)
 pnpm typecheck   # tsc --noEmit, strict
 pnpm test        # Vitest
+pnpm build       # production build
 pnpm db:migrate  # apply Prisma migrations
 ```
 
-## Schema notes
+## Architecture notes
 
-- All monetary amounts are stored in **minor units** (cents); rates and quantities are floats.
-- SQLite (Prisma) does not support enums or `Decimal`, so enum-like columns are strings with
-  documented allowed values (see `prisma/schema.prisma`). Moving to PostgreSQL can tighten
-  these into real enums without changing the application code.
-- Plan prices, periods, and limits live only in `src/config/pricing.ts`.
-- Auth rate limiting (5 failed logins per minute per IP+email) is in-memory for the
-  single-instance dev deployment.
+- **`calculateQuote` is the single source of truth for all money math.** The editor's live
+  preview, the server-side persistence check, the public page, and the PDF renderer all
+  consume its output; no component recomputes totals. Amounts are stored in **minor units**
+  (cents) with half-up rounding; discounts, tax modes, and per-rate breakdowns are covered
+  by unit tests.
+- **Payment idempotency.** PayPal captures are keyed by order id — a repeated capture or a
+  webhook replaying the same order returns the original payment instead of creating a
+  second one. Client decisions (approve/reject) are one-time per document; a repeated
+  decision returns the recorded outcome.
+- **Locale.** The UI defaults to en-US with a full ru dictionary (`src/lib/i18n/`); each user
+  picks their locale in `/settings/account`, and documents carry their own `documentLocale`
+  so a Russian document renders in Russian regardless of the viewer's UI language.
+- **Plan limits** live only in `src/config/pricing.ts`. Pro plans are one-time purchases —
+  periods stack, nothing auto-renews.
+- **Emails are stubbed**: password reset and email verification log the one-time link to the
+  server console (`console.log`). SMTP is intentionally not configured in the MVP.
+- **Expiry reminders are in-app only** (dashboard badges and summary banner). External
+  cron/email reminders need a scheduler and are deferred post-MVP.
 
-## Route map
+## Deployment notes
 
-| Route | Status |
+- **Dev** runs on SQLite (`file:./dev.db`) — zero setup, no server.
+- **Production** targets PostgreSQL: point `DATABASE_URL` at a Postgres connection string and
+  run `pnpm db:migrate`. SQLite does not support Prisma enums or `Decimal`, so enum-like
+  columns are strings with documented allowed values (`prisma/schema.prisma`); moving to
+  PostgreSQL can tighten these into real enums without application-code changes.
+- Set a strong `AUTH_SECRET`, disable `PAYPAL_MOCK`, and supply real PayPal credentials
+  (`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `PAYPAL_ENV=live`).
+- The in-memory auth rate limiter suits a single instance; use a shared store when scaling out.
+
+## Route map (all functional)
+
+| Route | Purpose |
 |---|---|
-| `/` | Landing (Stage 1) |
-| `/signup`, `/login`, `/forgot-password`, `/reset-password` | Functional (Stage 1; real emails in Stage 6) |
-| `/onboarding` | Stub — Stage 2 |
-| `/dashboard` | Stub — Stage 5 |
-| `/quotes/new` | Stub — Stage 3 |
-| `/clients`, `/catalog` | Stub — Stage 2 |
-| `/settings/company` | Stub — Stage 2 |
-| `/settings/account` | Stub — Stage 7 |
-| `/settings/billing`, `/pricing` | `/pricing` shows real plan data (Stage 1); billing — Stage 6 |
-| `/admin` | Stub — Stage 6 |
-| `/q/[token]` | Stub — Stage 4 |
-| `/api/health` | Functional (Stage 1) |
+| `/` | Landing: offer, static document preview, Sign up / Pricing / Login |
+| `/signup`, `/login`, `/forgot-password`, `/reset-password` | Auth flows (reset links logged to console) |
+| `/onboarding` | First-run company profile setup |
+| `/dashboard` | Document list, month summary, expiry reminders |
+| `/quotes/new`, `/quotes/[id]/edit` | Document constructor with live preview |
+| `/quotes/[id]` | Document card, timeline, share, PDF |
+| `/clients`, `/catalog` | Client and price-list directories |
+| `/settings/company` | Full company profile: logo, brand color, requisites, banking, document defaults |
+| `/settings/account` | Locale, password change, sign out |
+| `/settings/billing`, `/pricing`, `/checkout` | Plan info, payment history, PayPal checkout |
+| `/admin` | Users, payments, promo codes, audit log |
+| `/q/[token]` | Public document view with one-time approve/reject |
+| `/api/health` | Health probe |

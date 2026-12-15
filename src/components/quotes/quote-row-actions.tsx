@@ -16,7 +16,8 @@ import { api, ApiClientError } from "@/lib/api-client";
 import type { QuoteStatus } from "@/lib/quote-filters";
 import { availableRowActions, type QuoteRowActionKey } from "@/lib/quote-row-actions";
 import { downloadQuotePdf } from "@/lib/pdf-download";
-import { en } from "@/lib/i18n/en";
+import { useLocale } from "@/components/locale-provider";
+import type { AppStrings } from "@/lib/i18n";
 
 /**
  * Document actions shared by the dashboard rows, the mobile bottom sheet and
@@ -47,6 +48,7 @@ function useQuoteRowActions(
   /** Called instead of onChanged after a delete — e.g. to leave the card. */
   onDeleted?: () => void
 ): RowActionsState {
+  const { t } = useLocale();
   const share = useShareQuote(quote.id);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -75,12 +77,12 @@ function useQuoteRowActions(
           onChanged();
         }
       } catch (cause) {
-        setError(cause instanceof ApiClientError ? cause.message : en.dashboard.actionFailed);
+        setError(cause instanceof ApiClientError ? cause.message : t.dashboard.actionFailed);
       } finally {
         setBusy(false);
       }
     },
-    [onChanged, quote.id, share]
+    [onChanged, quote.id, share, t.dashboard.actionFailed]
   );
 
   const deleteDocument = useCallback(async () => {
@@ -91,33 +93,42 @@ function useQuoteRowActions(
       setConfirmDeleteOpen(false);
       (onDeleted ?? onChanged)();
     } catch (cause) {
-      setError(cause instanceof ApiClientError ? cause.message : en.dashboard.actionFailed);
+      setError(cause instanceof ApiClientError ? cause.message : t.dashboard.actionFailed);
     } finally {
       setDeleting(false);
     }
-  }, [onChanged, onDeleted, quote.id]);
+  }, [onChanged, onDeleted, quote.id, t.dashboard.actionFailed]);
 
   return { share, confirmDeleteOpen, setConfirmDeleteOpen, busy, error, run, deleteDocument, deleting };
 }
 
-const ACTION_META: Record<QuoteRowActionKey, { label: string; icon: LucideIcon; destructive?: boolean }> = {
-  edit: { label: en.dashboard.actionEdit, icon: Pencil },
-  share: { label: en.dashboard.actionShare, icon: Link2 },
-  pdf: { label: en.dashboard.actionPdf, icon: Download },
-  reopen: { label: en.dashboard.actionReopen, icon: RotateCcw },
-  delete: { label: en.dashboard.actionDelete, icon: Trash2, destructive: true },
-};
+/** Action labels resolve per render — the dictionary follows the user's locale. */
+function actionMeta(key: QuoteRowActionKey, t: AppStrings): { label: string; icon: LucideIcon; destructive?: boolean } {
+  switch (key) {
+    case "edit":
+      return { label: t.dashboard.actionEdit, icon: Pencil };
+    case "share":
+      return { label: t.dashboard.actionShare, icon: Link2 };
+    case "pdf":
+      return { label: t.dashboard.actionPdf, icon: Download };
+    case "reopen":
+      return { label: t.dashboard.actionReopen, icon: RotateCcw };
+    case "delete":
+      return { label: t.dashboard.actionDelete, icon: Trash2, destructive: true };
+  }
+}
 
 /** Share and delete-confirm dialogs, rendered by both variants. */
 function RowActionDialogs({ state }: { state: RowActionsState }) {
+  const { t } = useLocale();
   return (
     <>
       <ShareQuoteDialog state={state.share} />
       <Dialog open={state.confirmDeleteOpen} onOpenChange={state.setConfirmDeleteOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{en.dashboard.deleteConfirmTitle}</DialogTitle>
-            <DialogDescription>{en.dashboard.deleteConfirmBody}</DialogDescription>
+            <DialogTitle>{t.dashboard.deleteConfirmTitle}</DialogTitle>
+            <DialogDescription>{t.dashboard.deleteConfirmBody}</DialogDescription>
           </DialogHeader>
           {state.error && (
             <p className="text-sm text-destructive" role="alert">
@@ -126,10 +137,10 @@ function RowActionDialogs({ state }: { state: RowActionsState }) {
           )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" className="h-11" onClick={() => state.setConfirmDeleteOpen(false)}>
-              {en.common.cancel}
+              {t.common.cancel}
             </Button>
             <Button variant="destructive" className="h-11" onClick={() => void state.deleteDocument()} disabled={state.deleting}>
-              {state.deleting ? en.common.loading : en.common.delete}
+              {state.deleting ? t.common.loading : t.common.delete}
             </Button>
           </div>
         </DialogContent>
@@ -148,6 +159,7 @@ export function QuoteActionsMenu({
   onChanged: () => void;
   onDeleted?: () => void;
 }) {
+  const { t } = useLocale();
   const state = useQuoteRowActions(quote, onChanged, onDeleted);
   return (
     <>
@@ -157,7 +169,7 @@ export function QuoteActionsMenu({
             variant="ghost"
             size="icon"
             className="h-11 w-11"
-            aria-label={en.dashboard.actionsTitle}
+            aria-label={t.dashboard.actionsTitle}
             onClick={(event) => event.stopPropagation()}
           >
             <MoreVertical className="h-4 w-4" aria-hidden />
@@ -165,7 +177,7 @@ export function QuoteActionsMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {availableRowActions(quote.status).map((key) => {
-            const meta = ACTION_META[key];
+            const meta = actionMeta(key, t);
             if (key === "edit") {
               return (
                 <DropdownMenuItem key={key} className="h-11" asChild>
@@ -195,6 +207,7 @@ export function QuoteActionsMenu({
 
 /** Mobile variant: a bottom-sheet menu with 44px+ touch targets. */
 export function QuoteActionsSheet({ quote, onChanged }: { quote: QuoteActionTarget; onChanged: () => void }) {
+  const { t } = useLocale();
   const state = useQuoteRowActions(quote, onChanged);
   const [open, setOpen] = useState(false);
 
@@ -203,18 +216,18 @@ export function QuoteActionsSheet({ quote, onChanged }: { quote: QuoteActionTarg
       <Button
         variant="outline"
         className="h-11 w-full"
-        aria-label={en.dashboard.actionsTitle}
+        aria-label={t.dashboard.actionsTitle}
         onClick={(event) => {
           event.stopPropagation();
           setOpen(true);
         }}
       >
-        <MoreVertical className="h-4 w-4" aria-hidden /> {en.dashboard.actionsTitle}
+        <MoreVertical className="h-4 w-4" aria-hidden /> {t.dashboard.actionsTitle}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-xs">
           <DialogHeader>
-            <DialogTitle>{en.dashboard.actionsTitle}</DialogTitle>
+            <DialogTitle>{t.dashboard.actionsTitle}</DialogTitle>
           </DialogHeader>
           {state.error && (
             <p className="text-sm text-destructive" role="alert">
@@ -223,7 +236,7 @@ export function QuoteActionsSheet({ quote, onChanged }: { quote: QuoteActionTarg
           )}
           <div className="flex flex-col gap-1">
             {availableRowActions(quote.status).map((key) => {
-              const meta = ACTION_META[key];
+              const meta = actionMeta(key, t);
               if (key === "edit") {
                 return (
                   <Button key={key} variant="outline" className="h-12 justify-start" asChild>

@@ -3,30 +3,23 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FileText, Plus } from "lucide-react";
+import { FileText, Plus, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { QuoteStatusBadge, QuoteTypeBadge, ExpiredBadge } from "@/components/quotes/quote-status-badge";
+import { QuoteStatusBadge, QuoteTypeBadge, ExpiredBadge, ExpiringSoonBadge } from "@/components/quotes/quote-status-badge";
 import { QuoteActionsMenu, QuoteActionsSheet } from "@/components/quotes/quote-row-actions";
 import { useAsyncData } from "@/hooks/use-async-data";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { api, ApiClientError } from "@/lib/api-client";
 import { parseQuoteListQuery, quoteListQueryString, QUOTE_STATUSES, type QuoteStatus } from "@/lib/quote-filters";
 import { formatUsd } from "@/lib/directory-types";
+import { expiryState, countExpiring } from "@/lib/quote-expiry";
 import { usagePeriod } from "@/lib/usage-period";
 import type { MeResponse, QuoteListResponse, QuoteListItemDto, QuoteSummaryResponse } from "@/lib/quote-view-types";
-import { en } from "@/lib/i18n/en";
-
-const DATE_FORMAT = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
-const DATETIME_FORMAT = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
-
-function monthLabel(period: string): string {
-  return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${period}-01T00:00:00Z`)
-  );
-}
+import { useLocale } from "@/components/locale-provider";
+import { formatMonth } from "@/lib/i18n";
 
 /** The current month plus the five before it, newest first. */
 function monthOptions(current: string): string[] {
@@ -76,7 +69,19 @@ function ListSkeleton({ mobile }: { mobile?: boolean }) {
 }
 
 function isExpired(quote: QuoteListItemDto, now: number): boolean {
-  return quote.status === "SENT" && quote.validUntil !== null && Date.parse(quote.validUntil) < now;
+  return expiryState(quote.status, quote.validUntil, now).kind === "expired";
+}
+
+function isExpiring(quote: QuoteListItemDto, now: number): number | null {
+  const state = expiryState(quote.status, quote.validUntil, now);
+  return state.kind === "expiring" ? state.daysLeft : null;
+}
+
+function ExpiryBadges({ quote, now }: { quote: QuoteListItemDto; now: number }) {
+  const daysLeft = isExpiring(quote, now);
+  if (isExpired(quote, now)) return <ExpiredBadge />;
+  if (daysLeft !== null) return <ExpiringSoonBadge daysLeft={daysLeft} />;
+  return null;
 }
 
 function DesktopTable({
@@ -90,18 +95,21 @@ function DesktopTable({
   onChanged: () => void;
   onOpen: (quoteId: string) => void;
 }) {
+  const { t, intlTag } = useLocale();
+  const dateFormat = new Intl.DateTimeFormat(intlTag, { dateStyle: "medium", timeZone: "UTC" });
+  const datetimeFormat = new Intl.DateTimeFormat(intlTag, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   return (
     <div className="hidden overflow-x-auto rounded-md border md:block">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b bg-muted/50 text-left text-muted-foreground">
-            <th className="px-3 py-2 font-medium">{en.dashboard.columnNumber}</th>
-            <th className="px-3 py-2 font-medium">{en.dashboard.columnClient}</th>
-            <th className="px-3 py-2 font-medium">{en.dashboard.columnStatus}</th>
-            <th className="px-3 py-2 text-right font-medium">{en.dashboard.columnTotal}</th>
-            <th className="px-3 py-2 font-medium">{en.dashboard.columnIssueDate}</th>
-            <th className="px-3 py-2 font-medium">{en.dashboard.columnViews}</th>
-            <th className="w-12 px-3 py-2" aria-label={en.dashboard.actionsTitle} />
+            <th className="px-3 py-2 font-medium">{t.dashboard.columnNumber}</th>
+            <th className="px-3 py-2 font-medium">{t.dashboard.columnClient}</th>
+            <th className="px-3 py-2 font-medium">{t.dashboard.columnStatus}</th>
+            <th className="px-3 py-2 text-right font-medium">{t.dashboard.columnTotal}</th>
+            <th className="px-3 py-2 font-medium">{t.dashboard.columnIssueDate}</th>
+            <th className="px-3 py-2 font-medium">{t.dashboard.columnViews}</th>
+            <th className="w-12 px-3 py-2" aria-label={t.dashboard.actionsTitle} />
           </tr>
         </thead>
         <tbody>
@@ -122,15 +130,15 @@ function DesktopTable({
               <td className="px-3 py-3">
                 <div className="flex flex-wrap items-center gap-1">
                   <QuoteStatusBadge status={quote.status} />
-                  {isExpired(quote, now) ? <ExpiredBadge /> : null}
+                  <ExpiryBadges quote={quote} now={now} />
                 </div>
               </td>
               <td className="px-3 py-3 text-right font-medium">{formatUsd(quote.total)}</td>
-              <td className="px-3 py-3">{DATE_FORMAT.format(new Date(quote.issueDate))}</td>
+              <td className="px-3 py-3">{dateFormat.format(new Date(quote.issueDate))}</td>
               <td className="px-3 py-3">
-                <p>{quote.viewCount > 0 ? en.dashboard.viewsCount(quote.viewCount) : en.dashboard.neverViewed}</p>
+                <p>{quote.viewCount > 0 ? t.dashboard.viewsCount(quote.viewCount) : t.dashboard.neverViewed}</p>
                 {quote.lastViewedAt ? (
-                  <p className="text-xs text-muted-foreground">{DATETIME_FORMAT.format(new Date(quote.lastViewedAt))}</p>
+                  <p className="text-xs text-muted-foreground">{datetimeFormat.format(new Date(quote.lastViewedAt))}</p>
                 ) : null}
               </td>
               <td className="px-3 py-3 text-right" onClick={(event) => event.stopPropagation()}>
@@ -145,6 +153,9 @@ function DesktopTable({
 }
 
 function MobileCard({ quote, now, onChanged, onOpen }: { quote: QuoteListItemDto; now: number; onChanged: () => void; onOpen: (quoteId: string) => void }) {
+  const { t, intlTag } = useLocale();
+  const dateFormat = new Intl.DateTimeFormat(intlTag, { dateStyle: "medium", timeZone: "UTC" });
+  const datetimeFormat = new Intl.DateTimeFormat(intlTag, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   return (
     <Card className="cursor-pointer transition-colors hover:bg-accent/40" onClick={() => onOpen(quote.id)}>
       <CardContent className="space-y-3 p-4">
@@ -156,24 +167,24 @@ function MobileCard({ quote, now, onChanged, onOpen }: { quote: QuoteListItemDto
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
             <QuoteTypeBadge type={quote.type} />
             <QuoteStatusBadge status={quote.status} />
-            {isExpired(quote, now) ? <ExpiredBadge /> : null}
+            <ExpiryBadges quote={quote} now={now} />
           </div>
         </div>
         <div className="flex items-center justify-between text-sm">
-          <span className="text-muted-foreground">{en.dashboard.columnClient}</span>
+          <span className="text-muted-foreground">{t.dashboard.columnClient}</span>
           <span>{quote.clientName ?? "—"}</span>
         </div>
         <div className="flex items-center justify-between text-sm">
-          <span className="text-muted-foreground">{en.dashboard.columnIssueDate}</span>
-          <span>{DATE_FORMAT.format(new Date(quote.issueDate))}</span>
+          <span className="text-muted-foreground">{t.dashboard.columnIssueDate}</span>
+          <span>{dateFormat.format(new Date(quote.issueDate))}</span>
         </div>
         <div className="flex items-center justify-between text-sm">
-          <span className="text-muted-foreground">{en.dashboard.columnViews}</span>
+          <span className="text-muted-foreground">{t.dashboard.columnViews}</span>
           <span className="text-right">
-            {quote.viewCount > 0 ? en.dashboard.viewsCount(quote.viewCount) : en.dashboard.neverViewed}
+            {quote.viewCount > 0 ? t.dashboard.viewsCount(quote.viewCount) : t.dashboard.neverViewed}
             {quote.lastViewedAt ? (
               <span className="block text-xs text-muted-foreground">
-                {DATETIME_FORMAT.format(new Date(quote.lastViewedAt))}
+                {datetimeFormat.format(new Date(quote.lastViewedAt))}
               </span>
             ) : null}
           </span>
@@ -192,6 +203,7 @@ function MobileCard({ quote, now, onChanged, onOpen }: { quote: QuoteListItemDto
 export function DashboardView() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { t, intlTag } = useLocale();
 
   // Filters live in the query string (shareable, back-button friendly);
   // the search input itself stays local and is debounced into the list fetch.
@@ -253,17 +265,17 @@ export function DashboardView() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{en.dashboard.title}</h1>
-          <p className="text-sm text-muted-foreground">{en.dashboard.subtitle}</p>
+          <h1 className="text-2xl font-bold tracking-tight">{t.dashboard.title}</h1>
+          <p className="text-sm text-muted-foreground">{t.dashboard.subtitle}</p>
         </div>
         <Button
           className="h-11"
           disabled={limitReached}
-          title={limitReached ? en.dashboard.limitReachedBanner : undefined}
+          title={limitReached ? t.dashboard.limitReachedBanner : undefined}
           asChild
         >
           <Link href="/quotes/new">
-            <Plus className="h-4 w-4" aria-hidden /> {en.dashboard.newDocument}
+            <Plus className="h-4 w-4" aria-hidden /> {t.dashboard.newDocument}
           </Link>
         </Button>
       </div>
@@ -271,9 +283,9 @@ export function DashboardView() {
       {limitReached ? (
         <Card className="border-destructive/40 bg-destructive/5">
           <CardContent className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm">{en.dashboard.limitReachedBanner}</p>
+            <p className="text-sm">{t.dashboard.limitReachedBanner}</p>
             <Button className="h-11 shrink-0" asChild>
-              <Link href="/pricing">{en.dashboard.upgrade}</Link>
+              <Link href="/pricing">{t.dashboard.upgrade}</Link>
             </Button>
           </CardContent>
         </Card>
@@ -281,56 +293,67 @@ export function DashboardView() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SummaryCard
-          label={en.dashboard.cardCreated}
+          label={t.dashboard.cardCreated}
           loading={me.loading}
           value={
             me.data?.entitlements.maxQuotesPerMonth != null
-              ? en.dashboard.cardCreatedLimited(me.data.usage.quotesCreated, me.data.entitlements.maxQuotesPerMonth)
-              : en.dashboard.cardCreatedUnlimited(me.data?.usage.quotesCreated ?? 0)
+              ? t.dashboard.cardCreatedLimited(me.data.usage.quotesCreated, me.data.entitlements.maxQuotesPerMonth)
+              : t.dashboard.cardCreatedUnlimited(me.data?.usage.quotesCreated ?? 0)
           }
-          hint={monthLabel(summaryPeriod)}
+          hint={formatMonth(intlTag, summaryPeriod)}
         />
         <SummaryCard
-          label={en.dashboard.cardIssued}
+          label={t.dashboard.cardIssued}
           loading={summary.loading}
           value={formatUsd(summary.data?.issuedTotal ?? 0)}
-          hint={summary.data ? en.dashboard.documentsCount(summary.data.issuedCount) : undefined}
+          hint={summary.data ? t.dashboard.documentsCount(summary.data.issuedCount) : undefined}
         />
         <SummaryCard
-          label={en.dashboard.cardApproved}
+          label={t.dashboard.cardApproved}
           loading={summary.loading}
           value={formatUsd(summary.data?.approvedTotal ?? 0)}
-          hint={summary.data ? en.dashboard.documentsCount(summary.data.approvedCount) : undefined}
+          hint={summary.data ? t.dashboard.documentsCount(summary.data.approvedCount) : undefined}
         />
         <SummaryCard
-          label={en.dashboard.cardAwaiting}
+          label={t.dashboard.cardAwaiting}
           loading={summary.loading}
           value={formatUsd(summary.data?.awaitingTotal ?? 0)}
-          hint={summary.data ? en.dashboard.documentsCount(summary.data.awaitingCount) : undefined}
+          hint={summary.data ? t.dashboard.documentsCount(summary.data.awaitingCount) : undefined}
         />
       </div>
+
+      {/* In-app expiry reminder (Этап 7): SENT documents inside the window or past it.
+          External cron/email reminders need a scheduler — deferred (ТЗ «После MVP»). */}
+      {list.data && countExpiring(list.data.items, now) > 0 ? (
+        <Card className="border-amber-300 bg-amber-50">
+          <CardContent className="flex items-center gap-2 p-4">
+            <Clock className="h-4 w-4 shrink-0 text-amber-700" aria-hidden />
+            <p className="text-sm text-amber-900">{t.expiry.expiringSummary(countExpiring(list.data.items, now))}</p>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 sm:flex-row">
           <Input
             type="search"
             className="h-11"
-            placeholder={en.dashboard.searchPlaceholder}
+            placeholder={t.dashboard.searchPlaceholder}
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
-            aria-label={en.common.search}
+            aria-label={t.common.search}
           />
           <div className="flex gap-2">
             <select
               className="h-11 rounded-md border bg-background px-3 text-sm"
               value={parsed.month ?? ""}
               onChange={(event) => setParams({ month: event.target.value || null })}
-              aria-label={en.dashboard.month}
+              aria-label={t.dashboard.month}
             >
-              <option value="">{en.dashboard.monthAll}</option>
+              <option value="">{t.dashboard.monthAll}</option>
               {monthOptions(usagePeriod()).map((period) => (
                 <option key={period} value={period}>
-                  {monthLabel(period)}
+                  {formatMonth(intlTag, period)}
                 </option>
               ))}
             </select>
@@ -341,29 +364,29 @@ export function DashboardView() {
                 const [sort, sortDir] = event.target.value.split(":");
                 setParams({ sort: sort === "createdAt" ? null : sort, sortDir: sortDir === "desc" ? null : sortDir });
               }}
-              aria-label={en.dashboard.sortBy}
+              aria-label={t.dashboard.sortBy}
             >
-              <option value="createdAt:desc">{en.dashboard.sortCreatedAt}</option>
-              <option value="issueDate:desc">{en.dashboard.sortIssueDate}</option>
-              <option value="total:desc">{en.dashboard.sortTotal}</option>
-              <option value="number:asc">{en.dashboard.sortNumber}</option>
+              <option value="createdAt:desc">{t.dashboard.sortCreatedAt}</option>
+              <option value="issueDate:desc">{t.dashboard.sortIssueDate}</option>
+              <option value="total:desc">{t.dashboard.sortTotal}</option>
+              <option value="number:asc">{t.dashboard.sortNumber}</option>
               <option value="createdAt:asc">
-                {en.dashboard.sortCreatedAt} ({en.dashboard.sortAsc.toLowerCase()})
+                {t.dashboard.sortCreatedAt} ({t.dashboard.sortAsc.toLowerCase()})
               </option>
               <option value="total:asc">
-                {en.dashboard.sortTotal} ({en.dashboard.sortAsc.toLowerCase()})
+                {t.dashboard.sortTotal} ({t.dashboard.sortAsc.toLowerCase()})
               </option>
             </select>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2" role="group" aria-label={en.dashboard.columnStatus}>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t.dashboard.columnStatus}>
           <Button
             variant={parsed.statuses.length === 0 ? "secondary" : "outline"}
             className="h-9"
             onClick={() => setParams({ status: null })}
           >
-            {en.dashboard.filterAll}
+            {t.dashboard.filterAll}
             {list.data ? ` (${list.data.total})` : ""}
           </Button>
           {QUOTE_STATUSES.map((status) => (
@@ -374,7 +397,7 @@ export function DashboardView() {
               aria-pressed={parsed.statuses.includes(status)}
               onClick={() => toggleStatus(status)}
             >
-              {en.dashboard[`status${status}`]}
+              {t.dashboard[`status${status}`]}
               {list.data ? ` (${list.data.statusCounts[status]})` : ""}
             </Button>
           ))}
@@ -386,7 +409,7 @@ export function DashboardView() {
           <CardContent className="flex flex-col items-start gap-3 p-6">
             <p className="text-sm text-destructive">{list.error.message}</p>
             <Button variant="outline" className="h-11" onClick={list.reload}>
-              {en.common.retry}
+              {t.common.retry}
             </Button>
           </CardContent>
         </Card>
@@ -400,13 +423,13 @@ export function DashboardView() {
           <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
             <FileText className="h-10 w-10 text-muted-foreground" aria-hidden />
             <div>
-              <p className="font-medium">{hasFilters ? en.dashboard.emptySearch : en.dashboard.empty}</p>
-              {!hasFilters ? <p className="text-sm text-muted-foreground">{en.dashboard.emptyHint}</p> : null}
+              <p className="font-medium">{hasFilters ? t.dashboard.emptySearch : t.dashboard.empty}</p>
+              {!hasFilters ? <p className="text-sm text-muted-foreground">{t.dashboard.emptyHint}</p> : null}
             </div>
             {!hasFilters ? (
               <Button className="h-11" asChild>
                 <Link href="/quotes/new">
-                  <Plus className="h-4 w-4" aria-hidden /> {en.dashboard.newDocument}
+                  <Plus className="h-4 w-4" aria-hidden /> {t.dashboard.newDocument}
                 </Link>
               </Button>
             ) : null}
@@ -429,16 +452,16 @@ export function DashboardView() {
                 disabled={parsed.page <= 1}
                 onClick={() => setParams({ page: String(parsed.page - 1) })}
               >
-                {en.dashboard.paginationPrev}
+                {t.dashboard.paginationPrev}
               </Button>
-              <p className="text-sm text-muted-foreground">{en.dashboard.paginationOf(parsed.page, pageCount)}</p>
+              <p className="text-sm text-muted-foreground">{t.dashboard.paginationOf(parsed.page, pageCount)}</p>
               <Button
                 variant="outline"
                 className="h-11"
                 disabled={parsed.page >= pageCount}
                 onClick={() => setParams({ page: String(parsed.page + 1) })}
               >
-                {en.dashboard.paginationNext}
+                {t.dashboard.paginationNext}
               </Button>
             </div>
           ) : null}

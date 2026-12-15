@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { AppShell } from "@/components/app-shell";
 import { DashboardView } from "./dashboard-view";
 
 export const metadata = {
@@ -16,10 +17,12 @@ export default async function DashboardPage() {
   if (!userId) redirect("/login");
 
   return (
-    <main className="container mx-auto max-w-5xl px-4 py-8">
-      <Suspense fallback={null}>
-        <DashboardView />
-      </Suspense>
-    </main>
+    <AppShell>
+      <main className="container mx-auto max-w-5xl px-4 py-8">
+        <Suspense fallback={null}>
+          <DashboardView />
+        </Suspense>
+      </main>
+    </AppShell>
   );
 }

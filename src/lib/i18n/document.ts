@@ -2,11 +2,10 @@
  * Strings for the shared document template and the public page (/q/[token]).
  * The document locale is a per-profile document setting, independent of the
  * signed-in user's UI locale, so these strings are resolved from props —
- * never from a session. Full app-level i18n (ru UI) lands in Stage 7.
+ * never from a session.
  */
 
 import { en } from "./en";
-import { ru } from "./ru";
 
 export type DocumentLocale = "en" | "ru";
 
@@ -88,7 +87,46 @@ export const documentEn: DocumentStrings = {
   decisionErrorGeneric: "Could not record the decision. Please try again.",
 };
 
-const DOCUMENT_STRINGS: Record<DocumentLocale, DocumentStrings> = { en: documentEn, ru };
+/** Russian strings for the document template and the public page. */
+const documentRu: DocumentStrings = {
+  typeQuote: "Коммерческое предложение",
+  typeEstimate: "Смета",
+  issueDate: "Дата составления",
+  validUntil: "Действительно до",
+  billedTo: "Заказчик",
+  itemName: "Наименование",
+  quantity: "Кол-во",
+  price: "Цена",
+  amount: "Сумма",
+  noItems: "Позиции пока не добавлены.",
+  subtotal: "Подытог",
+  discountRow: "Скидка",
+  discountFixedSuffix: "фикс.",
+  taxPerRate: (rate, taxMinor) => `${rate}% — ${(taxMinor / 100).toFixed(2)}`,
+  taxInclusiveSuffix: "включён в цены",
+  totalRow: "Итого",
+  paymentTerms: "Условия оплаты",
+  notes: "Примечания",
+  watermarkLabel: "QuickQuote preview",
+
+  approve: "Утвердить смету",
+  reject: "Отклонить",
+  decisionName: "Ваше имя",
+  decisionNamePlaceholder: "ФИО (обязательно для утверждения)",
+  decisionComment: "Комментарий",
+  decisionCommentPlaceholder: "Необязательный комментарий",
+  approveHint: "Решение принимается один раз: будут зафиксированы дата и имя утверждающего.",
+  decidedTitle: "Решение принято",
+  decidedBy: (name) => `Решение: ${name}`,
+  decidedNoName: "Решение принято",
+  statusSent: "Ожидает решения",
+  statusApproved: "Утверждено",
+  statusRejected: "Отклонено",
+  decisionErrorNameRequired: "Введите имя, чтобы утвердить документ.",
+  decisionErrorGeneric: "Не удалось зафиксировать решение. Попробуйте ещё раз.",
+};
+
+const DOCUMENT_STRINGS: Record<DocumentLocale, DocumentStrings> = { en: documentEn, ru: documentRu };
 
 export function getDocumentStrings(locale: DocumentLocale): DocumentStrings {
   return DOCUMENT_STRINGS[locale] ?? documentEn;

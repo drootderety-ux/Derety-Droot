@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, ApiClientError } from "@/lib/api-client";
 import type { CatalogListResponse } from "@/lib/directory-types";
-import { en } from "@/lib/i18n/en";
+import { useLocale } from "@/components/locale-provider";
 import type { EditorItem } from "@/lib/quote-form";
 
 export interface QuoteItemRowProps {
@@ -30,6 +30,7 @@ interface CatalogSuggestion {
 }
 
 function CatalogNameInput({ item, onChange }: { item: EditorItem; onChange: QuoteItemRowProps["onChange"] }) {
+  const { t } = useLocale();
   const [suggestions, setSuggestions] = useState<CatalogSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +62,7 @@ function CatalogNameInput({ item, onChange }: { item: EditorItem; onChange: Quot
         })
         .catch((caught: unknown) => {
           if (caught instanceof ApiClientError && caught.isUnauthorized) return;
-          setError(en.errors.network);
+          setError(t.errors.network);
         });
     }, 250);
   }
@@ -73,9 +74,9 @@ function CatalogNameInput({ item, onChange }: { item: EditorItem; onChange: Quot
         onChange={(event) => handleNameChange(event.target.value)}
         onFocus={() => suggestions.length > 0 && setOpen(true)}
         onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-        placeholder={en.quotes.itemNamePlaceholder}
+        placeholder={t.quotes.itemNamePlaceholder}
         maxLength={200}
-        aria-label={en.quotes.itemName}
+        aria-label={t.quotes.itemName}
         className="h-9"
       />
       {open && suggestions.length > 0 ? (
@@ -122,6 +123,7 @@ export function QuoteItemRow({
   onMoveDown,
   onRemove,
 }: QuoteItemRowProps) {
+  const { t } = useLocale();
   const section = item.isSection;
   const cellClass = useMemo(() => (section ? "bg-muted/50" : ""), [section]);
 
@@ -132,7 +134,7 @@ export function QuoteItemRow({
         <button
           type="button"
           className="text-muted-foreground hover:text-foreground disabled:opacity-30"
-          aria-label={en.quotes.moveUp}
+          aria-label={t.quotes.moveUp}
           disabled={!canMoveUp}
           onClick={onMoveUp}
         >
@@ -141,7 +143,7 @@ export function QuoteItemRow({
         <button
           type="button"
           className="text-muted-foreground hover:text-foreground disabled:opacity-30"
-          aria-label={en.quotes.moveDown}
+          aria-label={t.quotes.moveDown}
           disabled={!canMoveDown}
           onClick={onMoveDown}
         >
@@ -154,9 +156,9 @@ export function QuoteItemRow({
           <Input
             value={item.name}
             onChange={(event) => onChange({ name: event.target.value })}
-            placeholder={en.quotes.sectionTitle}
+            placeholder={t.quotes.sectionTitle}
             maxLength={200}
-            aria-label={en.quotes.sectionTitle}
+            aria-label={t.quotes.sectionTitle}
             className="h-9 font-semibold"
           />
         ) : (
@@ -166,10 +168,10 @@ export function QuoteItemRow({
 
       {section ? (
         <div className="col-span-2 flex justify-end gap-1 md:col-span-1">
-          <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={en.quotes.moveUp} onClick={onMoveUp} disabled={!canMoveUp}>
+          <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={t.quotes.moveUp} onClick={onMoveUp} disabled={!canMoveUp}>
             <ArrowUp className="h-4 w-4" aria-hidden />
           </Button>
-          <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={en.quotes.moveDown} onClick={onMoveDown} disabled={!canMoveDown}>
+          <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={t.quotes.moveDown} onClick={onMoveDown} disabled={!canMoveDown}>
             <ArrowDown className="h-4 w-4" aria-hidden />
           </Button>
         </div>
@@ -180,28 +182,28 @@ export function QuoteItemRow({
             onChange={(event) => onChange({ unit: event.target.value })}
             placeholder="—"
             maxLength={50}
-            aria-label={en.quotes.unit}
+            aria-label={t.quotes.unit}
             className="h-9"
           />
           <Input
             value={item.quantity}
             onChange={(event) => onChange({ quantity: event.target.value })}
             inputMode="decimal"
-            aria-label={en.quotes.quantity}
+            aria-label={t.quotes.quantity}
             className="h-9 text-right"
           />
           <Input
             value={item.unitPrice}
             onChange={(event) => onChange({ unitPrice: event.target.value })}
             inputMode="decimal"
-            aria-label={en.quotes.price}
+            aria-label={t.quotes.price}
             className="h-9 text-right"
           />
           <Input
             value={item.discountPercent}
             onChange={(event) => onChange({ discountPercent: event.target.value })}
             inputMode="decimal"
-            aria-label={en.quotes.discountPercent}
+            aria-label={t.quotes.discountPercent}
             className="h-9 text-right"
           />
           {taxMode === "NONE" ? null : (
@@ -209,8 +211,8 @@ export function QuoteItemRow({
               value={item.taxRate}
               onChange={(event) => onChange({ taxRate: event.target.value })}
               inputMode="decimal"
-              placeholder={en.quotes.taxRatePlaceholder}
-              aria-label={en.quotes.taxRate}
+              placeholder={t.quotes.taxRatePlaceholder}
+              aria-label={t.quotes.taxRate}
               className="h-9 text-right"
             />
           )}
@@ -218,14 +220,14 @@ export function QuoteItemRow({
       )}
 
       <div className="flex items-center justify-between gap-2 md:justify-end">
-        <span className="text-sm tabular-nums md:w-24 md:text-right" aria-label={en.quotes.amount}>
+        <span className="text-sm tabular-nums md:w-24 md:text-right" aria-label={t.quotes.amount}>
           {(lineTotal / 100).toFixed(2)}
         </span>
         <Button
           variant="ghost"
           size="icon"
           className="h-9 w-9 text-destructive"
-          aria-label={en.quotes.remove}
+          aria-label={t.quotes.remove}
           onClick={onRemove}
         >
           <Trash2 className="h-4 w-4" aria-hidden />

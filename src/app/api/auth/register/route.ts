@@ -20,6 +20,8 @@ export async function POST(req: Request) {
   }
 
   const passwordHash = await hash(password, 12);
+  // The raw token exists only in the logged link; the DB keeps the SHA-256 hash.
+  const verificationToken = generateToken();
   const user = await prisma.user.create({
     data: {
       email: normalizedEmail,
@@ -29,15 +31,15 @@ export async function POST(req: Request) {
       authTokens: {
         create: {
           type: "EMAIL_VERIFY",
-          tokenHash: hashToken(generateToken()),
+          tokenHash: hashToken(verificationToken),
           expiresAt: new Date(Date.now() + EMAIL_VERIFY_TOKEN_TTL_MS),
         },
       },
     },
   });
 
-  // Stage 6 will send the real verification email; for now it is logged.
-  console.log(`[email-stub] verification link for ${user.email}: /api/auth/verify-email`);
+  // Dev email stub: SMTP is intentionally not connected — the link is logged.
+  console.log(`[email-stub] verification link for ${user.email}: /api/auth/verify-email?token=${verificationToken}`);
 
   return Response.json({ userId: user.id }, { status: 201 });
 }

@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import { AppShell } from "@/components/app-shell";
 import { BillingSettingsView } from "./billing-settings-view";
 
 export const metadata = {
@@ -11,5 +12,5 @@ export default async function BillingSettingsPage() {
   const userId = (await auth())?.user?.id;
   if (!userId) redirect("/login");
 
-  return <BillingSettingsView />;
+  return <AppShell><BillingSettingsView /></AppShell>;
 }

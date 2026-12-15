@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLocale } from "@/components/locale-provider";
 
 export default function SignupPage() {
+  const { t } = useLocale();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,7 +32,7 @@ export default function SignupPage() {
 
     if (!response.ok) {
       setPending(false);
-      setError((data?.error as string | undefined) ?? "Could not create the account. Please try again.");
+      setError((data?.error as string | undefined) ?? t.auth.signupFailed);
       return;
     }
 
@@ -48,36 +50,38 @@ export default function SignupPage() {
     <main className="container flex min-h-screen items-center justify-center">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Create your account</CardTitle>
-          <CardDescription>Start with the Free plan — 3 quotes per month, no card required.</CardDescription>
+          <CardTitle>{t.auth.signupTitle}</CardTitle>
+          <CardDescription>{t.auth.signupSubtitle}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">{t.auth.email}</Label>
               <Input
                 id="email"
                 type="email"
                 autoComplete="email"
                 required
+                className="h-11"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{t.auth.password}</Label>
               <Input
                 id="password"
                 type="password"
                 autoComplete="new-password"
                 required
                 minLength={8}
+                className="h-11"
                 aria-describedby="password-hint"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
               <p id="password-hint" className="text-xs text-muted-foreground">
-                At least 8 characters.
+                {t.auth.passwordHint}
               </p>
             </div>
             {error ? (
@@ -85,14 +89,14 @@ export default function SignupPage() {
                 {error}
               </p>
             ) : null}
-            <Button type="submit" className="w-full" disabled={pending}>
-              {pending ? "Creating account…" : "Sign up"}
+            <Button type="submit" className="h-11 w-full" disabled={pending}>
+              {pending ? t.auth.signupPending : t.auth.signupSubmit}
             </Button>
           </form>
         </CardContent>
         <CardFooter className="text-sm">
           <Link href="/login" className="text-primary underline-offset-4 hover:underline">
-            Already have an account? Log in
+            {t.auth.signupHaveAccount}
           </Link>
         </CardFooter>
       </Card>

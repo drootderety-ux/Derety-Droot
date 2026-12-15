@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const passwordSchema = z.string().min(8, "Password must be at least 8 characters");
 
+export const taxModeSchema = z.enum(["NONE", "EXCLUSIVE", "INCLUSIVE"]);
+export const discountTypeSchema = z.enum(["NONE", "PERCENT", "FIXED"]);
+
 export const registerSchema = z.object({
   email: z.string().email("Enter a valid email address"),
   password: passwordSchema,
@@ -16,6 +19,20 @@ export const resetPasswordSchema = z.object({
 export const forgotPasswordSchema = z.object({
   email: z.string().email("Enter a valid email address"),
 });
+
+export const localeSchema = z.object({
+  locale: z.enum(["en", "ru"], {
+    errorMap: () => ({ message: "Locale must be \"en\" or \"ru\"" }),
+  }),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Current password is required"),
+  newPassword: passwordSchema,
+});
+
+export type LocaleInput = z.infer<typeof localeSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
@@ -109,6 +126,34 @@ export const companyProfileUpdateSchema = z.object({
     .transform((value) => (value === "" ? null : value))
     .nullish()
     .transform((value) => value ?? null),
+  // Banking details (ТЗ 3.2) — optional free text up to 200 chars.
+  bankName: optionalText(200),
+  bankAccount: optionalText(200),
+  bankBic: optionalText(200),
+  corrAccount: optionalText(200),
+  // Branding & document defaults (ТЗ 3.2 + Изменение №1). Defaults keep older
+  // callers valid; currency stays USD for the MVP (Change #1).
+  brandColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Brand color must be a HEX value like #4F46E5")
+    .default("#4F46E5"),
+  defaultTaxMode: taxModeSchema.default("EXCLUSIVE"),
+  defaultTaxRate: z
+    .number({ invalid_type_error: "Tax rate must be a number" })
+    .min(0, "Tax rate must be between 0 and 100")
+    .max(100, "Tax rate must be between 0 and 100")
+    .default(0),
+  defaultTaxLabel: z.string().trim().min(1).max(100).default("Sales tax"),
+  defaultPaymentTerms: optionalText(2000),
+  defaultValidityDays: z
+    .number({ invalid_type_error: "Validity must be a number" })
+    .int("Validity must be a whole number of days")
+    .min(1, "Validity must be at least 1 day")
+    .max(365, "Validity must be at most 365 days")
+    .default(14),
+  defaultNotes: optionalText(3000),
+  numberPrefix: z.string().trim().min(1, "Number prefix is required").max(10).default("QT"),
   // Document defaults (Изменение ТЗ №1): drive the PDF page size and the
   // document/public-page language. Defaults keep older callers valid.
   pageSize: z.enum(["LETTER", "A4"]).default("LETTER"),
@@ -120,8 +165,6 @@ export const companyProfileUpdateSchema = z.object({
 // ---------------------------------------------------------------------------
 
 export const quoteTypeSchema = z.enum(["QUOTE", "ESTIMATE"]);
-export const taxModeSchema = z.enum(["NONE", "EXCLUSIVE", "INCLUSIVE"]);
-export const discountTypeSchema = z.enum(["NONE", "PERCENT", "FIXED"]);
 
 /** Nonnegative decimal with at most 3 places (float-safe tolerance). */
 export const quantitySchema = z
