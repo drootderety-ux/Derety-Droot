@@ -286,6 +286,13 @@ async function main() {
     create: { code: "WELCOME10", type: "PERCENT_OFF", value: 10 },
   });
 
+  // Demo extra-days promo for the stage 6 checkout; existing records untouched.
+  await prisma.promoCode.upsert({
+    where: { code: "EXTRA5" },
+    update: {},
+    create: { code: "EXTRA5", type: "EXTRA_DAYS", value: 5, maxUses: 100 },
+  });
+
   console.log("Seed complete:");
   console.log("  admin@quickquote.test / Admin12345! (admin)");
   console.log("  demo@quickquote.test / Demo12345! (demo with sample data)");

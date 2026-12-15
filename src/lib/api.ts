@@ -40,14 +40,18 @@ export async function requireUserId(): Promise<AuthContext> {
   return { userId };
 }
 
-export async function requireAdmin(): Promise<void> {
+export async function requireAdmin(): Promise<AuthContext> {
   const session = await auth();
-  const user = session?.user?.id
-    ? await prisma.user.findUnique({ where: { id: session.user.id }, select: { isAdmin: true } })
-    : null;
-  if (!user?.isAdmin) {
-    throw new ApiError(403, "FORBIDDEN", "Admin access required.");
+  const userId = session?.user?.id;
+  if (!userId) {
+    // 404, not 403: an ordinary user must not learn that the admin area exists.
+    throw new ApiError(404, "NOT_FOUND", "Not found.");
   }
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { isAdmin: true } });
+  if (!user?.isAdmin) {
+    throw new ApiError(404, "NOT_FOUND", "Not found.");
+  }
+  return { userId };
 }
 
 /** Parse a JSON body, mapping malformed JSON to a 400 instead of a 500. */

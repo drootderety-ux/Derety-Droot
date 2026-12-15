@@ -1,5 +1,15 @@
-import { PageStub } from "@/components/page-stub";
+import { auth } from "@/auth";
+import { redirect } from "next/navigation";
+import { BillingSettingsView } from "./billing-settings-view";
 
-export default function BillingSettingsPage() {
-  return <PageStub title="Billing" stage={6} description="Plan status, payment history, and promo codes." />;
+export const metadata = {
+  title: "Billing — QuickQuote",
+};
+
+/** Payment history and current Pro status (Change #1). */
+export default async function BillingSettingsPage() {
+  const userId = (await auth())?.user?.id;
+  if (!userId) redirect("/login");
+
+  return <BillingSettingsView />;
 }

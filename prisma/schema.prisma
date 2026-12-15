@@ -21,6 +21,8 @@ model User {
   plan     String  @default("FREE")
   proUntil DateTime?
   isAdmin  Boolean @default(false)
+  // Deactivated users cannot sign in (checked in auth) — existing data is kept.
+  isActive Boolean @default(true)
   // "en" | "ru"
   locale String @default("en")
 
@@ -257,6 +259,8 @@ model Payment {
   periodDays  Int
   // "COMPLETED" | "REFUNDED" | "FAILED"
   status String
+  // Refund notes, promo application details, webhook payload references.
+  meta Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
