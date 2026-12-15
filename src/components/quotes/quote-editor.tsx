@@ -29,6 +29,7 @@ import type { CompanyProfileDto } from "@/lib/directory-types";
 import { QuoteClientPicker } from "./quote-client-picker";
 import { QuoteDocumentPreview, type DocumentItemView } from "./quote-document-preview";
 import { QuoteItemRow } from "./quote-item-row";
+import { ShareQuoteButton } from "./share-quote-button";
 
 const MAX_ITEMS = 100;
 const AUTOSAVE_DEBOUNCE_MS = 2000;
@@ -45,6 +46,7 @@ interface EditorProfileView {
   logoUrl: string | null;
   brandColor: string;
   pageSize: "LETTER" | "A4";
+  documentLocale: "en" | "ru";
   defaultTaxMode: TaxMode;
   defaultTaxRate: number;
   defaultTaxLabel: string;
@@ -63,6 +65,7 @@ const FALLBACK_PROFILE: EditorProfileView = {
   logoUrl: null,
   brandColor: "#4F46E5",
   pageSize: "LETTER",
+  documentLocale: "en",
   defaultTaxMode: "EXCLUSIVE",
   defaultTaxRate: 0,
   defaultTaxLabel: "Sales tax",
@@ -192,6 +195,7 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
               logoUrl: data.profile.logoUrl,
               brandColor: data.profile.brandColor,
               pageSize: data.profile.pageSize,
+              documentLocale: data.profile.documentLocale,
               defaultTaxMode: data.profile.defaultTaxMode,
               defaultTaxRate: data.profile.defaultTaxRate,
               defaultTaxLabel: data.profile.defaultTaxLabel,
@@ -425,6 +429,7 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
         </div>
         <div className="flex items-center gap-3">
           <SaveStatusIndicator state={saveState} />
+          {savedQuoteId ? <ShareQuoteButton quoteId={savedQuoteId} /> : null}
           <Button className="h-11" disabled={!canSave || saveState === "saving"} onClick={() => void save()}>
             {en.quotes.saveDraft}
           </Button>
@@ -768,6 +773,7 @@ function PreviewPane({
       items={items}
       totals={totals}
       watermark={watermark}
+      locale={profile.documentLocale}
     />
   );
 }

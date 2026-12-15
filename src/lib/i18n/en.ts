@@ -142,6 +142,11 @@ export const en = {
     taxPerRate: (rate: number, tax: number) => `${rate}% — ${(tax / 100).toFixed(2)}`,
 
     saveDraft: "Save draft",
+    share: "Share link",
+    shareTitle: "Public link",
+    shareHint: "Anyone with this link can view the document and approve or reject it.",
+    copy: "Copy",
+    copied: "Copied",
     savedState: "Saved",
     savingState: "Saving…",
     unsavedState: "Unsaved changes",

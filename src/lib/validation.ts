@@ -109,6 +109,10 @@ export const companyProfileUpdateSchema = z.object({
     .transform((value) => (value === "" ? null : value))
     .nullish()
     .transform((value) => value ?? null),
+  // Document defaults (Изменение ТЗ №1): drive the PDF page size and the
+  // document/public-page language. Defaults keep older callers valid.
+  pageSize: z.enum(["LETTER", "A4"]).default("LETTER"),
+  documentLocale: z.enum(["en", "ru"]).default("en"),
 });
 
 // ---------------------------------------------------------------------------
@@ -184,5 +188,24 @@ export type QuoteCreateInput = z.infer<typeof quoteCreateSchema>;
 
 /** Stage 3 scope: only DRAFT documents are editable, so PATCH is a full replace. */
 export const quoteUpdateSchema = quoteCreateSchema;
+
+/** Public approve/reject decision from the /q/[token] page (no session). */
+export const publicDecisionSchema = z.object({
+  decision: z.enum(["APPROVED", "REJECTED"]),
+  decisionByName: z
+    .string()
+    .trim()
+    .max(200, "Name is too long")
+    .nullish()
+    .transform((value) => value || null),
+  decisionComment: z
+    .string()
+    .trim()
+    .max(2000, "Comment is too long")
+    .nullish()
+    .transform((value) => value || null),
+});
+
+export type PublicDecisionInput = z.infer<typeof publicDecisionSchema>;
 
 export type CompanyProfileUpdateInput = z.infer<typeof companyProfileUpdateSchema>;
