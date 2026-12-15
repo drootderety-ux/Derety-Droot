@@ -2,9 +2,11 @@ import { prisma } from "@/lib/prisma";
 import { PRICING } from "@/config/pricing";
 import { ApiError, apiErrorResponse } from "@/lib/api";
 import { getPaypalConfig } from "@/lib/billing/config";
-import { completeProPurchase, processRefundEvent } from "@/lib/billing/grant";
+import { completeProPurchase, processRefundEvent, recordAmountMismatch } from "@/lib/billing/grant";
 import { verifyWebhookSignature, type PaypalRequestHeaders } from "@/lib/billing/paypal";
 import { mapPaypalEvent } from "@/lib/billing/webhook-event";
+import { checkCapturedAmount } from "@/lib/billing/purchase-pricing";
+import { checkPromo, isPromoType, type PromoData } from "@/lib/billing/promo";
 
 /**
  * PayPal webhook — the source of truth for granting Pro: it works even when
@@ -55,6 +57,37 @@ export async function POST(req: Request) {
       // granted inside the transaction when the code is still valid.
       const now = new Date();
       const plan = PRICING[mapped.plan];
+
+      // Owner review item 10: the webhook is the source of truth, so the
+      // same amount/currency check applies before granting.
+      let promo: PromoData | null = null;
+      if (mapped.promoCode) {
+        const found = await prisma.promoCode.findUnique({ where: { code: mapped.promoCode } });
+        promo = found && isPromoType(found.type) && !checkPromo(found as PromoData, now) ? (found as PromoData) : null;
+      }
+      const match = checkCapturedAmount(mapped.plan, promo, {
+        amountCents: mapped.amountCents,
+        currency: "USD",
+      });
+      if (!match.ok) {
+        await recordAmountMismatch({
+          userId: mapped.userId,
+          plan: mapped.plan,
+          provider: "paypal",
+          providerOrderId: mapped.orderId,
+          providerEventId: mapped.eventId,
+          promoCode: mapped.promoCode,
+          amountCents: mapped.amountCents,
+          currency: "USD",
+          expectedCents: match.expectedCents,
+          expectedCurrency: match.expectedCurrency,
+          now,
+        });
+        console.error(
+          `paypal webhook amount mismatch: order ${mapped.orderId} expected ${match.expectedCents} ${match.expectedCurrency}, got ${match.actualCents} ${match.actualCurrency}`
+        );
+        return Response.json({ received: true, handled: false });
+      }
 
       await completeProPurchase({
         userId: mapped.userId,

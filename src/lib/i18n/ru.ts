@@ -110,7 +110,7 @@ export const ru = {
       logoRemove: "Удалить",
       logoUploading: "Загрузка…",
       logoTooLarge: "Файл больше 2 МБ",
-      logoBadType: "Разрешены только файлы PNG, JPG или SVG",
+      logoBadType: "Разрешены только изображения PNG или JPG",
       logoUploadFailed: "Не удалось загрузить логотип. Попробуйте ещё раз.",
       brandColor: "Фирменный цвет",
       brandColorHint: "Используется в шапке и итогах документа.",

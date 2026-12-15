@@ -47,6 +47,8 @@ export interface DocumentStrings {
   statusRejected: string;
   decisionErrorNameRequired: string;
   decisionErrorGeneric: string;
+  expiredTitle: string;
+  expiredHint: string;
 }
 
 export const documentEn: DocumentStrings = {
@@ -85,6 +87,8 @@ export const documentEn: DocumentStrings = {
   statusRejected: "Rejected",
   decisionErrorNameRequired: "Please enter your name to approve.",
   decisionErrorGeneric: "Could not record the decision. Please try again.",
+  expiredTitle: "Validity period has ended",
+  expiredHint: "This document is past its validity date, so approving or rejecting is no longer possible. Contact the sender if you still need to respond.",
 };
 
 /** Russian strings for the document template and the public page. */
@@ -124,6 +128,8 @@ const documentRu: DocumentStrings = {
   statusRejected: "Отклонено",
   decisionErrorNameRequired: "Введите имя, чтобы утвердить документ.",
   decisionErrorGeneric: "Не удалось зафиксировать решение. Попробуйте ещё раз.",
+  expiredTitle: "Срок действия истёк",
+  expiredHint: "Срок действия документа истёк — утвердить или отклонить его больше нельзя. Если решение всё ещё нужно, свяжитесь с отправителем.",
 };
 
 const DOCUMENT_STRINGS: Record<DocumentLocale, DocumentStrings> = { en: documentEn, ru: documentRu };

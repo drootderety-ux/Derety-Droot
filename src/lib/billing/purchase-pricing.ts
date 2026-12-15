@@ -34,3 +34,31 @@ export function pricePurchase(plan: PurchasablePlan, promo: PromoData | null): A
   const definition = PRICING[plan];
   return applyPromo({ priceCents: definition.priceCents, periodDays: definition.periodDays }, promo);
 }
+
+export type AmountMatch =
+  | { ok: true }
+  | { ok: false; expectedCents: number; expectedCurrency: string; actualCents: number; actualCurrency: string };
+
+/**
+ * Owner review item 10: the captured amount and currency must equal the
+ * expected price (plan price minus promo). A mismatch is tampering or a
+ * price/config drift — the caller must NOT grant Pro.
+ */
+export function checkCapturedAmount(
+  plan: PurchasablePlan,
+  promo: PromoData | null,
+  captured: { amountCents: number; currency: string }
+): AmountMatch {
+  const priced = pricePurchase(plan, promo);
+  const expectedCurrency = PRICING[plan].currency;
+  if (captured.amountCents !== priced.amountCents || captured.currency.toUpperCase() !== expectedCurrency) {
+    return {
+      ok: false,
+      expectedCents: priced.amountCents,
+      expectedCurrency,
+      actualCents: captured.amountCents,
+      actualCurrency: captured.currency,
+    };
+  }
+  return { ok: true };
+}

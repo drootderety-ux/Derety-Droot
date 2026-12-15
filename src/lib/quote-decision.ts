@@ -9,6 +9,8 @@
  *   document — it returns the current state (`kind: "unchanged"`).
  * - Only a SENT document can be decided; DRAFT (and anything else) is
  *   rejected with QUOTE_NOT_SENT.
+ * - An expired document (validUntil in the past) cannot be decided
+ *   (DOCUMENT_EXPIRED, owner review item 3) — the route maps it to 410.
  * - Approving requires a name; rejecting does not.
  * - After the owner reopens a decided document (decision fields cleared,
  *   status back to SENT), a new decision is possible — the quote simply
@@ -29,6 +31,7 @@ export interface DecisionInput {
 export interface DecisionableQuote {
   status: string;
   decidedAt: Date | null;
+  validUntil?: Date | null;
   decisionByName?: string | null;
   decisionComment?: string | null;
 }
@@ -51,7 +54,11 @@ export type DecisionOutcome =
       decisionByName: string | null;
       decisionComment: string | null;
     }
-  | { kind: "error"; code: "QUOTE_NOT_SENT" | "DECISION_NAME_REQUIRED"; message: string };
+  | {
+      kind: "error";
+      code: "QUOTE_NOT_SENT" | "DECISION_NAME_REQUIRED" | "DOCUMENT_EXPIRED";
+      message: string;
+    };
 
 export function applyDecision(quote: DecisionableQuote, input: DecisionInput, now: Date): DecisionOutcome {
   // Idempotency first: a decided document is frozen for the client side.
@@ -71,6 +78,16 @@ export function applyDecision(quote: DecisionableQuote, input: DecisionInput, no
       kind: "error",
       code: "QUOTE_NOT_SENT",
       message: "A decision is only possible on a sent document.",
+    };
+  }
+
+  // Owner review item 3: the expiry shown in the UI must be enforced on the
+  // server — a crafted direct request cannot decide an expired document.
+  if (quote.validUntil && quote.validUntil.getTime() < now.getTime()) {
+    return {
+      kind: "error",
+      code: "DOCUMENT_EXPIRED",
+      message: "This document is past its validity date and can no longer be decided.",
     };
   }
 

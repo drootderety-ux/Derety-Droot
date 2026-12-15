@@ -12,7 +12,7 @@ interface TokenResponse {
 }
 
 interface PurchaseUnit {
-  amount?: { value?: unknown };
+  amount?: { value?: unknown; currency_code?: unknown };
   custom_id?: unknown;
   payments?: {
     captures?: {
@@ -39,6 +39,8 @@ export interface CapturedOrder {
   captureId: string;
   status: string;
   amountCents: number;
+  /** ISO 4217 code PayPal reports for the capture ("USD" in this MVP). */
+  currency: string;
   customId: string | null;
 }
 
@@ -122,12 +124,14 @@ export async function capturePaypalOrder(config: PaypalConfig, orderId: string):
   const capture = unit?.payments?.captures?.[0];
   const status = typeof body.status === "string" ? body.status : "UNKNOWN";
   const value = typeof capture?.amount?.value === "string" ? capture.amount.value : null;
+  const currency = typeof capture?.amount?.currency_code === "string" ? capture.amount.currency_code : "";
 
   return {
     orderId: typeof body.id === "string" ? body.id : orderId,
     captureId: typeof capture?.id === "string" ? capture.id : "",
     status,
     amountCents: value ? Math.round(parseFloat(value) * 100) : 0,
+    currency,
     customId: typeof capture?.custom_id === "string" ? capture.custom_id : typeof unit?.custom_id === "string" ? unit.custom_id : null,
   };
 }

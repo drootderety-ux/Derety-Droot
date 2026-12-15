@@ -52,6 +52,7 @@ export default async function PublicQuotePage({ params }: { params: { token: str
       initialDecidedAt={quote.decidedAt?.toISOString() ?? null}
       initialDecisionByName={quote.decisionByName}
       initialDecisionComment={quote.decisionComment}
+      initialExpired={!!quote.validUntil && quote.validUntil.getTime() < Date.now()}
     />
   );
 }

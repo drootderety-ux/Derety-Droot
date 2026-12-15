@@ -3,9 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, apiErrorResponse, readJsonBody, requireUserId } from "@/lib/api";
 import { parseBodyOr400 } from "@/lib/api-validation";
 import { quoteCreateSchema, type QuoteCreateInput } from "@/lib/validation";
-import { assertWithinLimit, getUserForLimits } from "@/lib/plan-limits";
 import { requireOwnedClient } from "@/lib/owned-client";
-import { usagePeriod } from "@/lib/usage-period";
+import { consumeQuoteQuota } from "@/lib/plan-limits";
 import { calculateQuote, type QuoteDocumentInput } from "@/lib/quote-calc";
 import { snapshotField } from "@/lib/quote-document-data";
 import { parseQuoteListQuery, QUOTE_STATUSES, type QuoteStatus } from "@/lib/quote-filters";
@@ -107,15 +106,12 @@ export async function GET(req: Request) {
 }
 
 /**
- * Free-plan gate for document creation. Counted from UsageCounter, which is
- * never decremented on delete — deleting documents does not restore quota.
+ * Free-plan gate for document creation — the ATOMIC gate (owner review item
+ * 8): check and increment happen in one conditional update inside
+ * consumeQuoteQuota, so parallel creations cannot both slip through.
  */
 async function assertQuotesWithinLimit(userId: string): Promise<void> {
-  const user = await getUserForLimits(userId);
-  const counter = await prisma.usageCounter.findUnique({
-    where: { userId_period: { userId, period: usagePeriod() } },
-  });
-  await assertWithinLimit(user, "quotes", counter?.quotesCreated ?? 0);
+  await consumeQuoteQuota(userId);
 }
 
 function calcInputFrom(input: QuoteCreateInput): QuoteDocumentInput {
@@ -212,12 +208,6 @@ async function createQuoteWithNumber(
             items: { create: rows },
             events: { create: { type: "CREATED", meta: { number } } },
           },
-        });
-
-        await tx.usageCounter.upsert({
-          where: { userId_period: { userId, period: usagePeriod() } },
-          update: { quotesCreated: { increment: 1 } },
-          create: { userId, period: usagePeriod(), quotesCreated: 1 },
         });
 
         return quote;

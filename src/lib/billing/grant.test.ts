@@ -157,27 +157,52 @@ describe("completeProPurchase", () => {
 });
 
 describe("processRefundEvent", () => {
-  it("marks the payment REFUNDED, keeps Pro access, and is idempotent", async () => {
+  it("a refund after the first purchase drops the user to Free", async () => {
     const buyer = await makeUser();
     const providerOrderId = `mock-${randomUUID()}`;
     await completeProPurchase(intent({ userId: buyer, providerOrderId, basePeriodDays: 30 }));
 
-    const status = await processRefundEvent({ providerOrderId, providerEventId: "WH-REFUND-1", now: NOW });
+    const status = await processRefundEvent({ providerOrderId, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000) });
     expect(status).toBe("REFUNDED");
 
     const payment = await prisma.payment.findUniqueOrThrow({ where: { providerOrderId } });
     expect(payment.status).toBe("REFUNDED");
 
-    // Pro is NOT revoked: access until the end of the paid period.
+    // Owner review item 7: the refund cuts the paid period — no previousProUntil → FREE.
     const user = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
-    expect(user.proUntil!.getTime()).toBeGreaterThan(NOW.getTime());
+    expect(user.plan).toBe("FREE");
+    expect(user.proUntil).toBeNull();
+
+    const audit = await prisma.auditLog.findFirst({ where: { action: "PAYMENT_REFUNDED" } });
+    expect(audit).not.toBeNull();
 
     // Replay of the same event → no-op.
-    const replay = await processRefundEvent({ providerOrderId, providerEventId: "WH-REFUND-1", now: NOW });
+    const replay = await processRefundEvent({ providerOrderId, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000) });
     expect(replay).toBe("ALREADY_PROCESSED");
 
     const meta = payment.meta as { accessNote?: string };
     expect(meta.accessNote).toBe(REFUND_ACCESS_NOTE);
+  });
+
+  it("a refund with two purchases restores the period the first purchase left", async () => {
+    const buyer = await makeUser();
+    const firstOrder = `mock-${randomUUID()}`;
+    const secondOrder = `mock-${randomUUID()}`;
+
+    const first = await completeProPurchase(intent({ userId: buyer, providerOrderId: firstOrder, basePeriodDays: 30 }));
+    const second = await completeProPurchase(intent({ userId: buyer, providerOrderId: secondOrder, basePeriodDays: 365 }));
+
+    // Refund the SECOND purchase: back to where the first purchase left them.
+    await processRefundEvent({ providerOrderId: secondOrder, providerEventId: "WH-REFUND-2", now: new Date(NOW.getTime() + 2000) });
+    const afterSecond = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
+    expect(afterSecond.plan).toBe("PRO");
+    expect(afterSecond.proUntil!.getTime()).toBe(first.proUntil!.getTime());
+
+    // Refund the FIRST purchase too: no Pro remains → FREE.
+    await processRefundEvent({ providerOrderId: firstOrder, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 3000) });
+    const afterFirst = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
+    expect(afterFirst.plan).toBe("FREE");
+    expect(afterFirst.proUntil).toBeNull();
   });
 
   it("reports PAYMENT_NOT_FOUND for an unknown order", async () => {
