@@ -23,6 +23,10 @@ model User {
   isAdmin  Boolean @default(false)
   // Deactivated users cannot sign in (checked in auth) — existing data is kept.
   isActive Boolean @default(true)
+  // Sessions issued before this moment are dead (owner review round 3):
+  // a password change or an admin deactivation stamps it, and every API
+  // request compares the token's iat against it. Null = never invalidated.
+  sessionInvalidatedAt DateTime?
   // "en" | "ru"
   locale String @default("en")
 
@@ -32,6 +36,7 @@ model User {
   quotes         Quote[]
   usageCounters  UsageCounter[]
   payments       Payment[]
+  paymentIntents PaymentIntent[]
   authTokens     AuthToken[]
   auditActions   AuditLog[]      @relation("AuditLogActor")
   auditTargets   AuditLog[]      @relation("AuditLogTarget")
@@ -261,6 +266,31 @@ model Payment {
   status String
   // Refund notes, promo application details, webhook payload references.
   meta Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+model PaymentIntent {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // "paypal"
+  provider        String
+  providerOrderId String @unique
+  // "PRO_MONTHLY" | "PRO_ANNUAL"
+  plan       String
+  promoCode  String?
+  // Price freeze (owner review round 3): the promo is validated ONCE, at
+  // order creation; capture and the webhook compare the captured amount
+  // against this frozen expectation instead of revalidating the code.
+  expectedAmountCents Int
+  expectedCurrency    String
+  basePeriodDays      Int
+  promoExtraDays      Int
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

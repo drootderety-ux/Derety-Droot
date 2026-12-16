@@ -24,7 +24,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       });
       if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
 
-      await tx.user.update({ where: { id: target.id }, data: { isActive: input.isActive } });
+      await tx.user.update({
+        where: { id: target.id },
+        data: {
+          isActive: input.isActive,
+          // Owner review round 3: deactivation revokes live sessions
+          // immediately (token.iat vs sessionInvalidatedAt on every request).
+          ...(input.isActive ? {} : { sessionInvalidatedAt: new Date() }),
+        },
+      });
       await logAudit(tx, {
         actorUserId,
         targetUserId: target.id,

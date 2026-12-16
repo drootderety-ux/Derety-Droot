@@ -9,6 +9,8 @@ declare module "next-auth" {
     user: {
       id: string;
       isAdmin: boolean;
+      /** Token issued-at (seconds) — compared against sessionInvalidatedAt. */
+      sessionIat?: number;
     } & DefaultSession["user"];
   }
 }

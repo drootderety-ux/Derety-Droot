@@ -16,16 +16,43 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showResend, setShowResend] = useState(false);
+  const [resendNote, setResendNote] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  async function handleResend() {
+    setResendNote(null);
+    try {
+      await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      // The endpoint answers 200 regardless of whether the address is
+      // registered — show the same generic note either way.
+      setResendNote(t.auth.verificationResent);
+    } catch {
+      setResendNote(t.auth.loginFailed);
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    setResendNote(null);
     setPending(true);
     const result = await signIn("credentials", { email, password, redirect: false });
     setPending(false);
     if (result?.error) {
-      setError(t.auth.loginFailed);
+      // Owner review round 3: the code arrives only when the password was
+      // correct, so hinting at the unconfirmed email leaks nothing to anyone
+      // who could not already pass the password check.
+      if (result.code === "VERIFY_EMAIL_PENDING") {
+        setError(t.auth.verifyEmailPending);
+        setShowResend(true);
+      } else {
+        setError(t.auth.loginFailed);
+      }
       return;
     }
     router.push("/dashboard");
@@ -69,6 +96,14 @@ export default function LoginPage() {
               <p role="alert" className="text-sm text-destructive">
                 {error}
               </p>
+            ) : null}
+            {showResend ? (
+              <div className="space-y-2">
+                <Button type="button" variant="outline" className="h-11 w-full" disabled={pending} onClick={handleResend}>
+                  {t.auth.resendVerification}
+                </Button>
+                {resendNote ? <p className="text-sm text-muted-foreground">{resendNote}</p> : null}
+              </div>
             ) : null}
             <Button type="submit" className="h-11 w-full" disabled={pending}>
               {pending ? t.common.loading : t.auth.loginSubmit}

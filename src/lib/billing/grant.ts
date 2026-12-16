@@ -28,10 +28,24 @@ export interface PurchaseIntent {
   /** Base plan period from PRICING; promo days are added inside the transaction. */
   basePeriodDays: number;
   promoCode: string | null;
+  /**
+   * Promo terms frozen at PayPal-order creation (owner review round 3): the
+   * order keeps its promised period even if the code expires or exhausts
+   * before capture. When absent (old/manual orders), the promo is
+   * revalidated inside the transaction as before.
+   */
+  frozenPromo?: FrozenPromo | null;
   now: Date;
 }
 
 export type GrantStatus = "GRANTED" | "ALREADY_PROCESSED";
+
+/** Promo terms frozen at order creation — see PurchaseIntent.frozenPromo. */
+export interface FrozenPromo {
+  code: string;
+  /** EXTRA_DAYS bonus promised at order creation; 0 for other promo types. */
+  extraDays: number;
+}
 
 export interface GrantResult {
   status: GrantStatus;
@@ -56,7 +70,38 @@ async function grantInTransaction(
   // still honored, and the reason lands in payment.meta + audit meta.
   let promoExtraDays = 0;
   let promoSkipped: string | null = null;
-  if (intent.promoCode) {
+  let promoOverdrawn = false;
+  if (intent.frozenPromo) {
+    // Owner review round 3 (price freeze): the promo was validated ONCE at
+    // order creation, so lapsing/exhaustion afterwards never changes the
+    // agreed terms — the client paid the frozen amount and receives the
+    // frozen period. usedCount is still reserved atomically here and can
+    // never run twice for the same order (the whole grant executes at most
+    // once per unique providerOrderId). A lost race against another order
+    // consuming the last use is recorded as promoOverdrawn, not blocking:
+    // maxUses is never exceeded, and no payment is left without a result.
+    promoExtraDays = intent.frozenPromo.extraDays;
+    const promo = await tx.promoCode.findUnique({ where: { code: intent.frozenPromo.code } });
+    if (promo && isPromoType(promo.type)) {
+      // Bounded optimistic reservation: never increment past maxUses.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (promo.maxUses !== null && promo.usedCount >= promo.maxUses) {
+          promoOverdrawn = true;
+          break;
+        }
+        const reserved = await tx.promoCode.updateMany({
+          where: { code: promo.code, usedCount: promo.usedCount },
+          data: { usedCount: { increment: 1 } },
+        });
+        if (reserved.count > 0) break;
+        // Lost a concurrent increment — re-read and retry within bounds.
+        const fresh = await tx.promoCode.findUnique({ where: { code: promo.code } });
+        if (!fresh) break;
+        promo.usedCount = fresh.usedCount;
+        if (attempt === 2) promoOverdrawn = true;
+      }
+    }
+  } else if (intent.promoCode) {
     const promo = await tx.promoCode.findUnique({ where: { code: intent.promoCode } });
     const rejection = promo && isPromoType(promo.type) ? checkPromo(promo as PromoData, intent.now) : "PROMO_NOT_FOUND";
     if (rejection || !promo) {
@@ -102,6 +147,7 @@ async function grantInTransaction(
       meta: {
         promoCode: intent.promoCode,
         promoSkipped,
+        promoOverdrawn: promoOverdrawn || undefined,
         previousProUntil: previousProUntil ? previousProUntil.toISOString() : null,
       },
     },
@@ -121,6 +167,7 @@ async function grantInTransaction(
       periodDays,
       promoCode: intent.promoCode,
       promoSkipped,
+      promoOverdrawn: promoOverdrawn || undefined,
       providerOrderId: intent.providerOrderId,
       proUntil: proUntil.toISOString(),
     },

@@ -5,8 +5,39 @@ import { getPaypalConfig } from "@/lib/billing/config";
 import { completeProPurchase, processRefundEvent, recordAmountMismatch } from "@/lib/billing/grant";
 import { verifyWebhookSignature, type PaypalRequestHeaders } from "@/lib/billing/paypal";
 import { mapPaypalEvent } from "@/lib/billing/webhook-event";
-import { checkCapturedAmount } from "@/lib/billing/purchase-pricing";
-import { checkPromo, isPromoType, type PromoData } from "@/lib/billing/promo";
+import { frozenPromoFromIntent, getOrderIntent, matchFrozenAmount } from "@/lib/billing/intent";
+import type { FrozenPromo } from "@/lib/billing/grant";
+import type { PromoData } from "@/lib/billing/promo";
+import type { AmountMatch } from "@/lib/billing/purchase-pricing";
+import { checkCapturedAmount, revalidatePromo } from "@/lib/billing/purchase-pricing";
+
+/**
+ * Owner review round 3 (price freeze): same resolution as the capture route
+ * — frozen intent first, legacy revalidation fallback without one.
+ */
+async function resolveWebhookAmountMatch(options: {
+  orderId: string;
+  plan: "PRO_MONTHLY" | "PRO_ANNUAL";
+  promoCode: string | null;
+  amountCents: number;
+  now: Date;
+}): Promise<{ match: AmountMatch; frozenPromo: FrozenPromo | null; basePeriodDays: number }> {
+  const plan = PRICING[options.plan];
+  const intent = await getOrderIntent(options.orderId);
+  if (intent) {
+    return {
+      match: matchFrozenAmount(intent, { amountCents: options.amountCents, currency: intent.expectedCurrency }),
+      frozenPromo: frozenPromoFromIntent(intent),
+      basePeriodDays: intent.basePeriodDays,
+    };
+  }
+  const promo: PromoData | null = await revalidatePromo(options.promoCode, options.now);
+  return {
+    match: checkCapturedAmount(options.plan, promo, { amountCents: options.amountCents, currency: "USD" }),
+    frozenPromo: null,
+    basePeriodDays: plan.periodDays,
+  };
+}
 
 /**
  * PayPal webhook — the source of truth for granting Pro: it works even when
@@ -53,21 +84,18 @@ export async function POST(req: Request) {
         console.error("paypal webhook: unknown user in custom_id", mapped.eventId);
         return Response.json({ received: true, handled: false });
       }
-      // The plan was recorded in custom_id at order creation; promo days are
-      // granted inside the transaction when the code is still valid.
+      // The plan was recorded in custom_id at order creation. The amount is
+      // checked against the FROZEN intent when one exists (owner review
+      // round 3: promo validated once at creation) — or, for legacy orders
+      // without an intent, recomputed from a revalidated promo as before.
       const now = new Date();
       const plan = PRICING[mapped.plan];
-
-      // Owner review item 10: the webhook is the source of truth, so the
-      // same amount/currency check applies before granting.
-      let promo: PromoData | null = null;
-      if (mapped.promoCode) {
-        const found = await prisma.promoCode.findUnique({ where: { code: mapped.promoCode } });
-        promo = found && isPromoType(found.type) && !checkPromo(found as PromoData, now) ? (found as PromoData) : null;
-      }
-      const match = checkCapturedAmount(mapped.plan, promo, {
+      const { match, frozenPromo, basePeriodDays } = await resolveWebhookAmountMatch({
+        orderId: mapped.orderId,
+        plan: mapped.plan,
+        promoCode: mapped.promoCode,
         amountCents: mapped.amountCents,
-        currency: "USD",
+        now,
       });
       if (!match.ok) {
         await recordAmountMismatch({
@@ -97,8 +125,9 @@ export async function POST(req: Request) {
         providerEventId: mapped.eventId,
         amountCents: mapped.amountCents,
         currency: plan.currency,
-        basePeriodDays: plan.periodDays,
+        basePeriodDays,
         promoCode: mapped.promoCode,
+        frozenPromo,
         now,
       });
       return Response.json({ received: true, handled: true });
