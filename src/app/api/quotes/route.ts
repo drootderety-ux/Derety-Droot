@@ -5,7 +5,7 @@ import { parseBodyOr400 } from "@/lib/api-validation";
 import { quoteCreateSchema, type QuoteCreateInput } from "@/lib/validation";
 import { requireOwnedClient } from "@/lib/owned-client";
 import { consumeQuoteQuota } from "@/lib/plan-limits";
-import { calculateQuote, type QuoteDocumentInput } from "@/lib/quote-calc";
+import { calculateQuote, totalsStorageError, type QuoteDocumentInput } from "@/lib/quote-calc";
 import { snapshotField } from "@/lib/quote-document-data";
 import { parseQuoteListQuery, QUOTE_STATUSES, type QuoteStatus } from "@/lib/quote-filters";
 import { monthRangeFromPeriod } from "@/lib/quote-summary";
@@ -167,6 +167,10 @@ async function createQuoteWithNumber(
   const prefix = profile?.numberPrefix ?? "QT";
   const pattern = `${prefix}-${issueDate.getUTCFullYear()}-`;
   const totals = calculateQuote(calcInputFrom(input));
+  // Pre-DB range check: money columns are 32-bit Int — reject oversized
+  // documents with a clear 400 instead of an unhandled Prisma error.
+  const rangeError = totalsStorageError(totals);
+  if (rangeError) throw new ApiError(400, "TOTALS_OUT_OF_RANGE", rangeError);
   const rows = itemRows(input, totals);
 
   for (let attempt = 0; attempt < 3; attempt++) {

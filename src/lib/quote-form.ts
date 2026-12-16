@@ -65,10 +65,10 @@ export function parseDollarsToMinorUnits(value: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : null;
 }
 
-/** Parses a percent value (0-100); null when invalid. */
+/** Parses a percent value (0-100, up to 4 decimals — e.g. 8.875% US tax); null when invalid. */
 export function parsePercent(value: string): number | null {
   const trimmed = value.trim().replace(",", ".");
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
+  if (!/^\d+(\.\d{1,4})?$/.test(trimmed)) return null;
   const parsed = Number(trimmed);
   return parsed >= 0 && parsed <= 100 ? parsed : null;
 }
