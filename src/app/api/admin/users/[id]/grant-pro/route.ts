@@ -4,6 +4,7 @@ import { parseBodyOr400 } from "@/lib/api-validation";
 import { grantProSchema } from "@/lib/billing/validation";
 import { PRICING } from "@/config/pricing";
 import { proUntilAfter } from "@/lib/billing/pro-until";
+import { lockUserRow } from "@/lib/billing/grant";
 import { logAudit } from "@/lib/audit";
 import { randomUUID } from "node:crypto";
 
@@ -30,8 +31,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     const now = new Date();
     const result = await prisma.$transaction(async (tx) => {
       // Serialize against concurrent refunds / grants for the same user
-      // (owner addendum #3) before reading proUntil.
-      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${params.id} FOR UPDATE`;
+      // (owner addendum #3, stage 14 fix 3) before reading proUntil — the
+      // same single User-row lock every other access-changing transaction
+      // takes as its first row lock.
+      await lockUserRow(tx, params.id);
       const target = await tx.user.findUnique({
         where: { id: params.id },
         select: { id: true, email: true, proUntil: true },

@@ -21,9 +21,19 @@ export type MappedPaypalEvent =
       kind: "CAPTURE_REFUNDED";
       eventId: string;
       refundId: string;
+      /** PayPal order id from supplementary_data.related_ids.order_id; null when the payload omits it. */
       orderId: string | null;
-      /** Refunded amount of THIS event in cents (partial refunds send their delta). */
-      amountCents: number;
+      /**
+       * PayPal capture id from supplementary_data.related_ids.capture_id or
+       * the rel:"up" capture link; null when neither is present.
+       */
+      captureId: string | null;
+      /**
+       * Refunded amount of THIS event in cents (partial refunds send their
+       * delta); null when the payload carries no parseable amount — a full
+       * refund is never inferred from a missing one (stage 14 fix 4).
+       */
+      amountCents: number | null;
     }
   | { kind: "IGNORED" };
 
@@ -105,13 +115,26 @@ export function mapPaypalEvent(event: unknown): MappedPaypalEvent {
   }
 
   if (eventType === "PAYMENT.CAPTURE.REFUNDED") {
+    // Real PayPal Sandbox/production PAYMENT.CAPTURE.REFUNDED shape (v2
+    // refund resource): resource.amount {value, currency_code} — the amount
+    // of THIS refund operation; resource.supplementary_data.related_ids —
+    // order_id (the Checkout order, our primary key) and, when PayPal
+    // includes it, capture_id; resource.links[] carries rel:"up" pointing
+    // at /v2/payments/captures/{capture_id} as a capture-id fallback.
     const refundAmountValue = str(asRecord(resource.amount)?.value);
+    const relatedIds = asRecord(asRecord(resource.supplementary_data)?.related_ids);
+    const linkedCapture = (Array.isArray(resource.links) ? resource.links : [])
+      .map((link) => asRecord(link))
+      .filter((link): link is UnknownRecord => link !== null)
+      .find((link) => link.rel === "up" && typeof link.href === "string" && link.href.includes("/captures/"));
+    const linkedCaptureId = str(linkedCapture?.href)?.split("/captures/")[1]?.split("/")[0] ?? null;
     return {
       kind: "CAPTURE_REFUNDED",
       eventId,
       refundId: str(resource.id) ?? "",
-      orderId: str(asRecord(asRecord(resource.supplementary_data)?.related_ids)?.order_id),
-      amountCents: refundAmountValue ? Math.round(parseFloat(refundAmountValue) * 100) : 0,
+      orderId: str(relatedIds?.order_id),
+      captureId: str(relatedIds?.capture_id) ?? linkedCaptureId,
+      amountCents: refundAmountValue ? Math.round(parseFloat(refundAmountValue) * 100) : null,
     };
   }
 

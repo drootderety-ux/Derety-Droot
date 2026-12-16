@@ -2,7 +2,13 @@ import { prisma } from "@/lib/prisma";
 import { PRICING } from "@/config/pricing";
 import { ApiError, apiErrorResponse } from "@/lib/api";
 import { getPaypalConfig } from "@/lib/billing/config";
-import { completeProPurchase, processRefundEvent, recordAmountMismatch } from "@/lib/billing/grant";
+import {
+  completeProPurchase,
+  processRefundEvent,
+  recordAmountMismatch,
+  recordRefundUnprocessable,
+  resolveRefundOrderIdByCaptureId,
+} from "@/lib/billing/grant";
 import { verifyWebhookSignature, type PaypalRequestHeaders } from "@/lib/billing/paypal";
 import { mapPaypalEvent } from "@/lib/billing/webhook-event";
 import { frozenPromoFromIntent, getOrderIntent, matchFrozenAmount } from "@/lib/billing/intent";
@@ -145,16 +151,47 @@ export async function POST(req: Request) {
 
     // CAPTURE_REFUNDED — the event's own amount drives the partial refund
     // math (owner-confirmed: cumulative totals, delta subtraction).
-    if (!mapped.orderId) {
-      console.error("paypal webhook: refund without order id", mapped.eventId);
+    // Stage 14 fix 4: an unprocessable payload is recorded and answered
+    // 2xx (handled: false) — never a full-refund guess, never a silent
+    // drop with nothing written anywhere.
+    if (mapped.amountCents === null) {
+      // Real Sandbox REFUNDED payloads always carry resource.amount.value;
+      // a payload without one cannot be measured, so access is untouched
+      // and the anomaly lands in the audit log for a human.
+      console.error(`paypal webhook: refund without a parseable amount`, mapped.eventId);
+      await recordRefundUnprocessable({
+        eventId: mapped.eventId,
+        refundId: mapped.refundId,
+        orderId: mapped.orderId,
+        captureId: mapped.captureId,
+        reason: "missing amount",
+      });
       return Response.json({ received: true, handled: false });
     }
+
+    let providerOrderId = mapped.orderId;
+    if (!providerOrderId && mapped.captureId) {
+      // Fallback: the payload omitted supplementary_data.related_ids.order_id
+      // but carries a capture id — resolve the payment by the capture id the
+      // capture route stored in providerEventId.
+      providerOrderId = await resolveRefundOrderIdByCaptureId(mapped.captureId);
+    }
+    if (!providerOrderId) {
+      console.error(`paypal webhook: refund without order id`, mapped.eventId);
+      await recordRefundUnprocessable({
+        eventId: mapped.eventId,
+        refundId: mapped.refundId,
+        orderId: mapped.orderId,
+        captureId: mapped.captureId,
+        reason: "missing order id",
+      });
+      return Response.json({ received: true, handled: false });
+    }
+
     await processRefundEvent({
-      providerOrderId: mapped.orderId,
+      providerOrderId,
       providerEventId: mapped.eventId,
-      // 0 means the payload carried no amount: fall back to the full
-      // payment amount (a whole refund) inside processRefundEvent.
-      amountCents: mapped.amountCents || undefined,
+      amountCents: mapped.amountCents,
       now: new Date(),
     });
     // NOT_REFUNDABLE (a refund event against a manual grant) is mapped like
