@@ -16,9 +16,9 @@ const LIST_PAGE_SIZE = 20;
 /**
  * Document list for the dashboard (ТЗ §4.5): the owner's documents with
  * pagination, multi-select status filter, search by number/title/client name,
- * and sorting. Client name is matched through the live Client relation —
- * SQLite cannot query inside the Json snapshot — so documents whose client
- * was later deleted respond to number/title search only.
+ * and sorting. Client name is matched through the live Client relation, not
+ * the Json snapshot — so documents whose client was later deleted respond to
+ * number/title search only.
  */
 export async function GET(req: Request) {
   try {

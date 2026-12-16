@@ -1,9 +1,12 @@
-# App + PostgreSQL 16 (owner review item 6). Recommended production shape:
-# a VPS with Docker Compose, the app container behind a TLS-terminating
-# reverse proxy (Caddy/Traefik/nginx) that sets X-Forwarded-For — then set
-# TRUSTED_PROXY_COUNT=1 in .env.
+# QuickQuote stack (owner review item 6): Caddy → app + PostgreSQL 16.
+# Caddy terminates TLS (automatic HTTPS when SITE_ADDRESS is a domain; plain
+# HTTP for local runs by default) and appends the real client IP to
+# X-Forwarded-For — the app reads it with TRUSTED_PROXY_COUNT=1.
 #
-# First run: docker compose up -d db && docker compose run --rm app npx prisma migrate deploy && docker compose up -d
+# First run: docker compose up -d && docker compose logs -f app
+# (migrations run automatically before the app starts).
+# Dev without the app container: docker compose up -d db, then pnpm dev
+# with DATABASE_URL=postgresql://quickquote:<password>@localhost:5432/quickquote
 
 services:
   db:
@@ -28,11 +31,13 @@ services:
       db:
         condition: service_healthy
     environment:
-      # PostgreSQL Prisma URL (see README "Switching to PostgreSQL").
       DATABASE_URL: postgresql://quickquote:${POSTGRES_PASSWORD}@db:5432/quickquote
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
       APP_URL: ${APP_URL:-}
-      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
+      # Caddy is the single trusted proxy that appends the client IP to
+      # X-Forwarded-For. Set 0 only if you detach Caddy and expose the app
+      # port directly (rate-limit keys then degrade to a shared bucket).
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -44,11 +49,29 @@ services:
       PAYPAL_ENV: ${PAYPAL_ENV:-sandbox}
       # Never set PAYPAL_MOCK=1 in production.
       PAYPAL_MOCK: ""
-    ports:
-      - "3000:3000"
     volumes:
       - uploads:/app/public/uploads
+
+  # TLS-terminating reverse proxy. Local default: http://localhost (port 80).
+  # Production: set SITE_ADDRESS=https://quotes.example.com in .env and Caddy
+  # issues certificates automatically. Only Caddy is exposed to the internet.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
 
 volumes:
   db-data:
   uploads:
+  caddy-data:
+  caddy-config:

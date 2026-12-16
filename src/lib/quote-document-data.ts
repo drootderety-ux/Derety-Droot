@@ -22,9 +22,9 @@ export interface StoredQuoteItem {
 
 export interface DocumentProfileSettings {
   brandColor: string;
-  /** SQLite column is a plain string; coerced to the union below. */
+  /** Stored as a string column; coerced to the union below. */
   pageSize: string;
-  /** SQLite column is a plain string; coerced to the locale union below. */
+  /** Stored as a string column; coerced to the locale union below. */
   documentLocale: string;
   defaultTaxLabel: string;
   logoUrl?: string | null;

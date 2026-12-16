@@ -13,7 +13,6 @@ describe("getEntitlements", () => {
     expect(entitlements.maxClients).toBe(10);
     expect(entitlements.maxTemplates).toBe(3);
     expect(entitlements.watermark).toBe(true);
-    expect(entitlements.viewNotifications).toBe(false);
   });
 
   it("grants Pro limits before proUntil", () => {
@@ -29,7 +28,6 @@ describe("getEntitlements", () => {
     expect(entitlements.maxClients).toBeNull();
     expect(entitlements.maxTemplates).toBeNull();
     expect(entitlements.watermark).toBe(false);
-    expect(entitlements.viewNotifications).toBe(true);
   });
 
   it("falls back to Free limits after proUntil has passed", () => {

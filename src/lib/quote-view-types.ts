@@ -53,7 +53,6 @@ export interface MeResponse {
     isProActive: boolean;
     maxQuotesPerMonth: number | null;
     watermark: boolean;
-    viewNotifications: boolean;
   };
   usage: { period: string; quotesCreated: number };
 }

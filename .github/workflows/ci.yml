@@ -9,6 +9,20 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: quickquote
+          POSTGRES_PASSWORD: quickquote
+          POSTGRES_DB: quickquote_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quickquote"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -66,6 +80,8 @@ jobs:
 
       - name: Test
         if: hashFiles('package.json') != ''
+        env:
+          TEST_DATABASE_URL: postgresql://quickquote:quickquote@localhost:5432/quickquote_test
         run: pnpm test
 
       # Compiles every route including the Playwright PDF route (no browser
@@ -73,5 +89,7 @@ jobs:
       - name: Build
         if: hashFiles('package.json') != ''
         env:
-          DATABASE_URL: "file:./ci-build.db"
+          # The build never contacts the database; a syntactically valid
+          # PostgreSQL URL is all Prisma needs to compile the schema.
+          DATABASE_URL: "postgresql://build:build@localhost:5432/build"
         run: pnpm build

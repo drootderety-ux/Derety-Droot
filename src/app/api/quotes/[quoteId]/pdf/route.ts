@@ -62,7 +62,17 @@ export async function POST(req: Request, { params }: RouteContext) {
         );
       }
       try {
-        const browser = await chromium.launch();
+        // System Chromium (Docker: PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH points
+        // at /usr/bin/chromium-browser). Without it Playwright looks for its
+        // own downloaded browser, which the production image does not ship.
+        // The Chromium sandbox is off inside the container: user namespaces
+        // are unavailable there and the app already runs as an unprivileged
+        // user in its own container (PDF_CHROMIUM_SANDBOX=0, set in the
+        // Dockerfile). Locally the sandbox stays on.
+        const browser = await chromium.launch({
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+          chromiumSandbox: process.env.PDF_CHROMIUM_SANDBOX === "0" ? false : undefined,
+        });
         try {
           const context = await browser.newContext({
             extraHTTPHeaders: {

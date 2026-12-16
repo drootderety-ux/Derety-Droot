@@ -190,7 +190,6 @@ export const ru = {
     limitClients: "Клиенты",
     limitTemplates: "Шаблоны",
     limitWatermark: "Водяной знак в PDF",
-    limitViewNotifications: "Уведомления о просмотрах",
     included: "Включено",
     startFree: "Начать бесплатно",
     upgrade: "Оформить",

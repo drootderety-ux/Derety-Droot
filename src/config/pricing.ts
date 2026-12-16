@@ -18,7 +18,6 @@ export interface PlanLimits {
   maxClients: number | null;
   maxTemplates: number | null;
   watermark: boolean;
-  viewNotifications: boolean;
 }
 
 export interface PlanDefinition extends PlanLimits {
@@ -39,7 +38,6 @@ export const PRICING = {
     maxClients: 10,
     maxTemplates: 3,
     watermark: true,
-    viewNotifications: false,
   },
   PRO_MONTHLY: {
     id: "PRO_MONTHLY",
@@ -51,7 +49,6 @@ export const PRICING = {
     maxClients: UNLIMITED,
     maxTemplates: UNLIMITED,
     watermark: false,
-    viewNotifications: true,
   },
   PRO_ANNUAL: {
     id: "PRO_ANNUAL",
@@ -63,7 +60,6 @@ export const PRICING = {
     maxClients: UNLIMITED,
     maxTemplates: UNLIMITED,
     watermark: false,
-    viewNotifications: true,
   },
 } as const satisfies Record<PlanId, PlanDefinition>;
 
@@ -96,6 +92,5 @@ export function getEntitlements(user: EntitlementUser, now: Date = new Date()): 
     maxClients: plan.maxClients,
     maxTemplates: plan.maxTemplates,
     watermark: plan.watermark,
-    viewNotifications: plan.viewNotifications,
   };
 }

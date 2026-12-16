@@ -32,10 +32,10 @@ export async function POST(req: Request, { params }: RouteContext) {
       throw new ApiError(404, "NOT_FOUND", "Document not found.");
     }
 
-    // Rate limit: 30 decisions per IP+token per minute (shares the public
-    // page budget shape; abusive floods here cost a write each).
+    // Rate limit: 10 decisions per IP+token per minute (own budget, separate
+    // from the page-view limiter — abusive floods here cost a write each).
     const limit = await consumeRateLimit(
-      "publicQuotePage",
+      "publicDecision",
       `${trustedForwardedIp(req.headers.get("x-forwarded-for")) ?? "unknown"}:${params.token}`
     );
     if (!limit.allowed) {
@@ -89,13 +89,12 @@ async function notifyOwnerOfDecision(quoteId: string, origin: string): Promise<v
   if (!quote) return;
   const owner = await prisma.user.findUnique({
     where: { id: quote.userId },
-    select: { email: true, locale: true, plan: true, proUntil: true },
+    select: { email: true, locale: true },
   });
   if (!owner) return;
 
-  // Free-plan users have view notifications off (PRICING entitlements).
-  const { getEntitlements } = await import("@/config/pricing");
-  if (!getEntitlements(owner).viewNotifications) return;
+  // Decision notifications go to every plan: the Pro-only gate made the core
+  // delivery loop (client decision → owner email) a paid feature.
 
   const clientName =
     typeof quote.clientSnapshot === "object" && quote.clientSnapshot !== null && "name" in quote.clientSnapshot
