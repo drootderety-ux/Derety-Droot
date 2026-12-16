@@ -124,6 +124,19 @@ describe("matchFrozenAmount", () => {
     expect(matchFrozenAmount(intent, { amountCents: 900, currency: "USD" }).ok).toBe(false);
     expect(matchFrozenAmount(intent, { amountCents: 720, currency: "EUR" }).ok).toBe(false);
   });
+
+  it("mismatches explicitly when the event carries no currency (owner review round 4)", () => {
+    // The webhook used to feed the expected currency into this check —
+    // comparing the value with itself. A missing actual currency must be
+    // an explicit mismatch, never silently replaced by the expectation.
+    const intent = { expectedAmountCents: 720, expectedCurrency: "USD" };
+    const match = matchFrozenAmount(intent, { amountCents: 720, currency: null });
+    expect(match.ok).toBe(false);
+    if (!match.ok) {
+      expect(match.expectedCurrency).toBe("USD");
+      expect(match.actualCurrency).toBe("UNKNOWN");
+    }
+  });
 });
 
 describe("frozen promo grant", () => {

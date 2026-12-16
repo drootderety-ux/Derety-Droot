@@ -1,12 +1,13 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getActivePageUser } from "@/lib/page-auth";
 import { getAppStrings } from "@/lib/i18n";
 import { CompanySettingsView } from "@/app/settings/company/company-settings-view";
 
 /** First-run setup: the company profile doubles as onboarding for new accounts. */
 export default async function OnboardingPage() {
-  const userId = (await auth())?.user?.id;
+  // Same session recheck as the API routes (owner review round 4).
+  const userId = await getActivePageUser();
   if (!userId) redirect("/login");
 
   // Server component: resolve the signed-in user's locale for the heading.

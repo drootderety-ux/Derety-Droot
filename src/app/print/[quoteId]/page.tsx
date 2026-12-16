@@ -1,6 +1,6 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/auth";
+import { getActivePageUser } from "@/lib/page-auth";
 import { getEntitlements } from "@/config/pricing";
 import { buildDocumentProps } from "@/lib/quote-document-data";
 import { QuoteDocument } from "@/components/quotes/quote-document";
@@ -11,8 +11,12 @@ import { QuoteDocument } from "@/components/quotes/quote-document";
  * interactive elements so the printed layout is never clipped.
  */
 export default async function PrintQuotePage({ params }: { params: { quoteId: string } }) {
-  const userId = (await auth())?.user?.id;
-  if (!userId) notFound();
+  // Same session recheck as the API routes (owner review round 4): the print
+  // view renders the exact document the PDF route prints, so a revoked
+  // session must not read it either. Redirect (not notFound) so a stale
+  // cookie ends on a screen the user can recover from.
+  const userId = await getActivePageUser();
+  if (!userId) redirect("/login");
 
   const quote = await prisma.quote.findFirst({
     where: { id: params.quoteId, userId, deletedAt: null },

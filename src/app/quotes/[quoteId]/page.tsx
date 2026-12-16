@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { AppShell } from "@/components/app-shell";
 import { QuoteDocument } from "@/components/quotes/quote-document";
 import { QuoteStatusBadge, QuoteTypeBadge, ExpiredBadge } from "@/components/quotes/quote-status-badge";
-import { auth } from "@/auth";
+import { getActivePageUser } from "@/lib/page-auth";
 import { prisma } from "@/lib/prisma";
 import { getEntitlements } from "@/config/pricing";
 import { snapshotField, buildDocumentProps } from "@/lib/quote-document-data";
@@ -29,7 +29,9 @@ function eventLabel(type: string, t: ReturnType<typeof getAppStrings>): string {
  * the spec requires the cabinet to record when a document became Approved.
  */
 export default async function QuoteCardPage({ params }: { params: { quoteId: string } }) {
-  const userId = (await auth())?.user?.id;
+  // Same session recheck as the API routes: a bare JWT alone no longer
+  // opens the document (owner review round 4 — revoked sessions die here too).
+  const userId = await getActivePageUser();
   if (!userId) redirect("/login");
 
   const quote = await prisma.quote.findFirst({

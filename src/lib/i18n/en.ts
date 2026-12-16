@@ -247,6 +247,12 @@ export const en = {
     verifyEmailPending: "Please confirm your email first — check your inbox for the confirmation link.",
     resendVerification: "Resend confirmation email",
     verificationResent: "If the address needs confirmation, a new link is on its way.",
+    resendRateLimited: "Too many attempts. Please try again later.",
+    resendFailed: "Could not resend the email. Please try again.",
+    checkEmailTitle: "Check your email",
+    checkEmailSentTo: (email: string) =>
+      `We sent a confirmation link to ${email}. Confirm the address, then log in — sign-in stays disabled until the email is confirmed.`,
+    checkEmailSpamHint: "The letter can take a few minutes — check the spam folder too.",
     signupTitle: "Create your account",
     signupSubtitle: "Start with the Free plan — 3 quotes per month, no card required.",
     signupSubmit: "Sign up",
