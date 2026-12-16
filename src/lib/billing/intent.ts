@@ -77,19 +77,28 @@ export async function getOrderIntent(providerOrderId: string): Promise<FrozenOrd
  * order creation — never with a recomputed price (the promo may have lapsed
  * since; the agreed terms do not change). Same mismatch shape as
  * checkCapturedAmount so the caller can record it identically.
+ *
+ * `currency` is the ACTUAL currency of the capture (owner review round 4 —
+ * the webhook previously compared the expected currency with itself). A null
+ * currency — a malformed event that omits amount.currency — is an explicit
+ * mismatch, never silently substituted with the expected value.
  */
 export function matchFrozenAmount(
   intent: Pick<FrozenOrderIntent, "expectedAmountCents" | "expectedCurrency">,
-  captured: { amountCents: number; currency: string }
+  captured: { amountCents: number; currency: string | null }
 ): AmountMatch {
   const expectedCurrency = intent.expectedCurrency;
-  if (captured.amountCents !== intent.expectedAmountCents || captured.currency.toUpperCase() !== expectedCurrency) {
+  if (
+    captured.amountCents !== intent.expectedAmountCents ||
+    captured.currency === null ||
+    captured.currency.toUpperCase() !== expectedCurrency
+  ) {
     return {
       ok: false,
       expectedCents: intent.expectedAmountCents,
       expectedCurrency,
       actualCents: captured.amountCents,
-      actualCurrency: captured.currency,
+      actualCurrency: captured.currency ?? "UNKNOWN",
     };
   }
   return { ok: true };

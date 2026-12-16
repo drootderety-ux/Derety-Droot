@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLocale } from "@/components/locale-provider";
+import { resendVerificationEmail } from "@/lib/resend-verification";
 
 export default function LoginPage() {
   const { t } = useLocale();
@@ -22,18 +23,17 @@ export default function LoginPage() {
 
   async function handleResend() {
     setResendNote(null);
-    try {
-      await fetch("/api/auth/resend-verification", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      // The endpoint answers 200 regardless of whether the address is
-      // registered — show the same generic note either way.
-      setResendNote(t.auth.verificationResent);
-    } catch {
-      setResendNote(t.auth.loginFailed);
-    }
+    // Same resend path as the signup check-email screen (owner review round
+    // 4). The endpoint answers 200 with the same generic text whether the
+    // address is registered or not.
+    const outcome = await resendVerificationEmail(email);
+    setResendNote(
+      outcome === "SENT"
+        ? t.auth.verificationResent
+        : outcome === "RATE_LIMITED"
+          ? t.auth.resendRateLimited
+          : t.auth.resendFailed
+    );
   }
 
   async function handleSubmit(event: React.FormEvent) {

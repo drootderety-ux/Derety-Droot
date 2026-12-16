@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getActivePageUser } from "@/lib/page-auth";
 import { AdminView } from "./admin-view";
 
 export const metadata = {
@@ -13,14 +13,16 @@ export const metadata = {
  * (the middleware already drops anonymous cookie-less requests).
  */
 export default async function AdminPage() {
-  const userId = (await auth())?.user?.id;
+  // Same session recheck as the API routes (owner review round 4): a
+  // deactivated admin or a revoked session is dropped before the admin check.
+  const userId = await getActivePageUser();
   if (!userId) redirect("/login");
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { isAdmin: true, isActive: true },
+    select: { isAdmin: true },
   });
-  if (!user?.isAdmin || user.isActive === false) {
+  if (!user?.isAdmin) {
     notFound();
   }
 

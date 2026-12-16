@@ -14,7 +14,7 @@ import { ApiError } from "@/lib/api-error";
  */
 
 export const REFUND_ACCESS_NOTE =
-  "Refunded — proUntil restored to previousProUntil (owner review item 7: a refund cuts the paid period).";
+  "Refunded — access recomputed from the remaining paid periods (owner review round 4: a refund cuts exactly its own period).";
 
 export interface PurchaseIntent {
   userId: string;
@@ -149,6 +149,11 @@ async function grantInTransaction(
         promoSkipped,
         promoOverdrawn: promoOverdrawn || undefined,
         previousProUntil: previousProUntil ? previousProUntil.toISOString() : null,
+        // Owner review round 4: the period END this purchase granted. A later
+        // refund recomputes access as the latest remaining grantedProUntil
+        // across the user's still-paid payments — so refunding one purchase
+        // can never erase access paid for by another.
+        grantedProUntil: proUntil.toISOString(),
       },
     },
   });
@@ -269,10 +274,14 @@ export async function recordAmountMismatch(record: MismatchRecord): Promise<"REC
 }
 
 /**
- * Mark a payment refunded and cut the granted period (owner review item 7):
- * proUntil is restored to the previousProUntil captured at purchase time.
- * When the restored date is in the past (e.g. the first purchase with no
- * prior Pro period), the user drops to FREE. Idempotent by providerEventId.
+ * Mark a payment refunded and cut the granted period (owner review item 7,
+ * reworked in round 4): the refund shortens access by exactly the refunded
+ * purchase's own period. The new proUntil is the LATEST period end among the
+ * user's remaining paid payments (each recorded meta.grantedProUntil at
+ * grant time); when none remain or the latest already lapsed, the user
+ * drops to FREE. Order-invariant: whatever order refunds arrive in, the
+ * remaining paid periods decide the outcome — a refund can never erase
+ * access paid for by another purchase. Idempotent by providerEventId.
  */
 export async function processRefundEvent(event: RefundEvent): Promise<RefundStatus> {
   try {
@@ -285,23 +294,34 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
       }
 
       const existingMeta = typeof payment.meta === "object" && payment.meta !== null ? payment.meta : {};
-      const previousProUntilRaw =
-        "previousProUntil" in existingMeta ? (existingMeta as { previousProUntil?: unknown }).previousProUntil : null;
-      const previousProUntil =
-        typeof previousProUntilRaw === "string" && previousProUntilRaw.length > 0
-          ? new Date(previousProUntilRaw)
-          : null;
-      const validPreviousProUntil = previousProUntil && !Number.isNaN(previousProUntil.getTime()) ? previousProUntil : null;
 
-      // Restore the pre-purchase proUntil; a past/absent value means FREE.
-      const restoredProUntil = validPreviousProUntil;
-      const planNow = restoredProUntil && restoredProUntil.getTime() > event.now.getTime() ? "PRO" : "FREE";
+      // Latest period end still paid for by OTHER payments (status COMPLETED,
+      // i.e. not REFUNDED; MISMATCH payments granted nothing and carry no
+      // grantedProUntil, so they are excluded by construction). Payments from
+      // before grantedProUntil was recorded (round 4) keep only the old
+      // previousProUntil meta; their period end cannot be reconstructed
+      // reliably, so they contribute nothing — a mixed stack stays anchored
+      // to the periods we can measure.
+      const otherPayments = await tx.payment.findMany({
+        where: { userId: payment.userId, status: "COMPLETED", id: { not: payment.id } },
+        select: { meta: true },
+      });
+      let remainingUntilMs = 0;
+      for (const other of otherPayments) {
+        const otherMeta = typeof other.meta === "object" && other.meta !== null ? other.meta : {};
+        const raw = (otherMeta as { grantedProUntil?: unknown }).grantedProUntil;
+        const untilMs = typeof raw === "string" ? new Date(raw).getTime() : Number.NaN;
+        if (!Number.isNaN(untilMs) && untilMs > remainingUntilMs) remainingUntilMs = untilMs;
+      }
+      // No remaining paid period, or the latest one already lapsed → FREE.
+      const proUntilAfterRefund = remainingUntilMs > event.now.getTime() ? new Date(remainingUntilMs) : null;
+      const planNow = proUntilAfterRefund ? "PRO" : "FREE";
 
       const meta = {
         ...existingMeta,
         refundedAt: event.now.toISOString(),
         accessNote: REFUND_ACCESS_NOTE,
-        restoredProUntil: restoredProUntil ? restoredProUntil.toISOString() : null,
+        proUntilAfterRefund: proUntilAfterRefund ? proUntilAfterRefund.toISOString() : null,
         planAfterRefund: planNow,
       };
       await tx.payment.update({
@@ -314,7 +334,7 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
       });
       await tx.user.update({
         where: { id: payment.userId },
-        data: { plan: planNow, proUntil: restoredProUntil },
+        data: { plan: planNow, proUntil: proUntilAfterRefund },
       });
       await logAudit(tx, {
         actorUserId: null,
@@ -324,7 +344,7 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
           providerOrderId: payment.providerOrderId,
           providerEventId: event.providerEventId,
           amountCents: payment.amountCents,
-          restoredProUntil: restoredProUntil ? restoredProUntil.toISOString() : null,
+          proUntilAfterRefund: proUntilAfterRefund ? proUntilAfterRefund.toISOString() : null,
           planAfterRefund: planNow,
           accessNote: REFUND_ACCESS_NOTE,
         },

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { getActivePageUser } from "@/lib/page-auth";
 import { getPaypalConfig, isMockBillingEnabled } from "@/lib/billing/config";
 import { PRICING } from "@/config/pricing";
 import { CheckoutView } from "./checkout-view";
@@ -22,8 +22,9 @@ export default async function CheckoutPage({
 }: {
   searchParams: { plan?: string };
 }) {
-  const session = await auth();
-  if (!session?.user?.id) redirect("/login");
+  // Same session recheck as the API routes (owner review round 4).
+  const userId = await getActivePageUser();
+  if (!userId) redirect("/login");
 
   const planParam = searchParams.plan ?? null;
   if (!isPurchasablePlan(planParam)) redirect("/pricing");

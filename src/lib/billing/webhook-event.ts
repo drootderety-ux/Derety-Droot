@@ -14,6 +14,8 @@ export type MappedPaypalEvent =
       plan: "PRO_MONTHLY" | "PRO_ANNUAL" | null;
       promoCode: string | null;
       amountCents: number;
+      /** Actual currency of the captured amount, from payload amount.currency; null when the event omits it. */
+      currency: string | null;
     }
   | {
       kind: "CAPTURE_REFUNDED";
@@ -79,6 +81,14 @@ export function mapPaypalEvent(event: unknown): MappedPaypalEvent {
     const customId = str(resource.custom_id);
     const { userId, plan, promoCode } = parseCustomId(customId);
     const amountValue = str(asRecord(resource.amount)?.value);
+    // Owner review round 4: the webhook must compare the ACTUAL currency of
+    // the capture, never the expectation. PayPal's v2 Capture payload (the
+    // shape of PAYMENT.CAPTURE.COMPLETED) carries amount.currency_code;
+    // v1-shaped events use amount.currency — both are accepted, the actual
+    // value is passed through unmapped. A missing currency stays null and
+    // fails the amount check explicitly downstream.
+    const amountRecord = asRecord(resource.amount);
+    const amountCurrency = str(amountRecord?.currency_code) ?? str(amountRecord?.currency);
     return {
       kind: "CAPTURE_COMPLETED",
       eventId,
@@ -88,6 +98,7 @@ export function mapPaypalEvent(event: unknown): MappedPaypalEvent {
       plan,
       promoCode,
       amountCents: amountValue ? Math.round(parseFloat(amountValue) * 100) : 0,
+      currency: amountCurrency,
     };
   }
 

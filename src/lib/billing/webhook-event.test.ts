@@ -54,7 +54,44 @@ describe("mapPaypalEvent", () => {
       plan: "PRO_MONTHLY",
       promoCode: "EXTRA5",
       amountCents: 900,
+      currency: "USD",
     });
+  });
+
+  it("extracts the actual capture currency from currency_code (v2 payload shape)", () => {
+    const mapped = mapPaypalEvent(COMPLETED_EVENT);
+    expect(mapped.kind).toBe("CAPTURE_COMPLETED");
+    if (mapped.kind === "CAPTURE_COMPLETED") {
+      // The v2 Capture schema carries the currency in amount.currency_code.
+      expect(mapped.currency).toBe("USD");
+    }
+  });
+
+  it("also accepts the v1-shaped amount.currency", () => {
+    const v1 = {
+      ...COMPLETED_EVENT,
+      resource: {
+        ...COMPLETED_EVENT.resource,
+        amount: { value: "9.00", currency: "EUR" },
+      },
+    };
+    const mapped = mapPaypalEvent(v1);
+    expect(mapped.kind).toBe("CAPTURE_COMPLETED");
+    if (mapped.kind === "CAPTURE_COMPLETED") {
+      expect(mapped.currency).toBe("EUR");
+    }
+  });
+
+  it("leaves the currency null when the event omits it — never substituted", () => {
+    const noCurrency = {
+      ...COMPLETED_EVENT,
+      resource: { ...COMPLETED_EVENT.resource, amount: { value: "9.00" } },
+    };
+    const mapped = mapPaypalEvent(noCurrency);
+    expect(mapped.kind).toBe("CAPTURE_COMPLETED");
+    if (mapped.kind === "CAPTURE_COMPLETED") {
+      expect(mapped.currency).toBeNull();
+    }
   });
 
   it("maps a refund event", () => {

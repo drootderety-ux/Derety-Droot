@@ -15,6 +15,14 @@ describe("checkCapturedAmount (owner review item 10)", () => {
     expect(checkCapturedAmount("PRO_MONTHLY", null, { amountCents: 900, currency: "usd" })).toEqual({ ok: true });
   });
 
+  it("mismatches explicitly when the currency is missing (owner review round 4)", () => {
+    // The webhook legacy path used to substitute "USD" — the expectation —
+    // for the actual value. A missing currency must be an explicit mismatch.
+    expect(
+      checkCapturedAmount("PRO_MONTHLY", null, { amountCents: 900, currency: null })
+    ).toEqual({ ok: false, expectedCents: 900, expectedCurrency: "USD", actualCents: 900, actualCurrency: "UNKNOWN" });
+  });
+
   it("accepts a percent-off promo-adjusted price", () => {
     const promo = {
       code: "WELCOME10",

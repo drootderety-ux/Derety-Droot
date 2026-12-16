@@ -20,20 +20,27 @@ async function resolveWebhookAmountMatch(options: {
   plan: "PRO_MONTHLY" | "PRO_ANNUAL";
   promoCode: string | null;
   amountCents: number;
+  /** Actual currency from the PayPal event payload; null when the event omits it. */
+  currency: string | null;
   now: Date;
 }): Promise<{ match: AmountMatch; frozenPromo: FrozenPromo | null; basePeriodDays: number }> {
   const plan = PRICING[options.plan];
   const intent = await getOrderIntent(options.orderId);
   if (intent) {
     return {
-      match: matchFrozenAmount(intent, { amountCents: options.amountCents, currency: intent.expectedCurrency }),
+      // The ACTUAL event currency goes into the comparison (owner review
+      // round 4 — the expected value must never stand in for the captured
+      // one). A null currency is an explicit mismatch inside matchFrozenAmount.
+      match: matchFrozenAmount(intent, { amountCents: options.amountCents, currency: options.currency }),
       frozenPromo: frozenPromoFromIntent(intent),
       basePeriodDays: intent.basePeriodDays,
     };
   }
   const promo: PromoData | null = await revalidatePromo(options.promoCode, options.now);
   return {
-    match: checkCapturedAmount(options.plan, promo, { amountCents: options.amountCents, currency: "USD" }),
+    // Same rule on the legacy path: the event's actual currency, mismatching
+    // explicitly when the event omits it.
+    match: checkCapturedAmount(options.plan, promo, { amountCents: options.amountCents, currency: options.currency }),
     frozenPromo: null,
     basePeriodDays: plan.periodDays,
   };
@@ -95,6 +102,7 @@ export async function POST(req: Request) {
         plan: mapped.plan,
         promoCode: mapped.promoCode,
         amountCents: mapped.amountCents,
+        currency: mapped.currency,
         now,
       });
       if (!match.ok) {
@@ -106,7 +114,9 @@ export async function POST(req: Request) {
           providerEventId: mapped.eventId,
           promoCode: mapped.promoCode,
           amountCents: mapped.amountCents,
-          currency: "USD",
+          // What the event actually carried (or the absence of it — the
+          // expected currency is never written in its place).
+          currency: mapped.currency ?? "UNKNOWN",
           expectedCents: match.expectedCents,
           expectedCurrency: match.expectedCurrency,
           now,

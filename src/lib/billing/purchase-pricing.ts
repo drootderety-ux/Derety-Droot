@@ -54,22 +54,29 @@ export type AmountMatch =
 /**
  * Owner review item 10: the captured amount and currency must equal the
  * expected price (plan price minus promo). A mismatch is tampering or a
- * price/config drift — the caller must NOT grant Pro.
+ * price/config drift — the caller must NOT grant Pro. `currency` is the
+ * ACTUAL captured currency (owner review round 4); null — a malformed event
+ * without amount.currency — is an explicit mismatch, never replaced by the
+ * expected value.
  */
 export function checkCapturedAmount(
   plan: PurchasablePlan,
   promo: PromoData | null,
-  captured: { amountCents: number; currency: string }
+  captured: { amountCents: number; currency: string | null }
 ): AmountMatch {
   const priced = pricePurchase(plan, promo);
   const expectedCurrency = PRICING[plan].currency;
-  if (captured.amountCents !== priced.amountCents || captured.currency.toUpperCase() !== expectedCurrency) {
+  if (
+    captured.amountCents !== priced.amountCents ||
+    captured.currency === null ||
+    captured.currency.toUpperCase() !== expectedCurrency
+  ) {
     return {
       ok: false,
       expectedCents: priced.amountCents,
       expectedCurrency,
       actualCents: captured.amountCents,
-      actualCurrency: captured.currency,
+      actualCurrency: captured.currency ?? "UNKNOWN",
     };
   }
   return { ok: true };
