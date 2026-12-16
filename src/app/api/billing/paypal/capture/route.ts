@@ -68,11 +68,18 @@ export async function POST(req: Request) {
     // compared with the FROZEN intent terms — the intent is guaranteed to
     // exist here, it gated the capture. A mismatch records a MISMATCH
     // payment + audit row and NEVER grants Pro.
+    //
+    // Owner review of archive #6 (stage 21): the currency is passed through
+    // VERBATIM. Substituting a missing capture currency with the expected
+    // "USD" would let an unverified-currency payment match the frozen terms
+    // and grant Pro. capturePaypalOrder already coerces an absent
+    // amount.currency_code to "", which matchFrozenAmount rejects as a
+    // mismatch — the empty string is recorded as-is in the audit row.
     const now = new Date();
     const plan = PRICING[custom.plan];
     const capturedAmount = {
       amountCents: captured.amountCents,
-      currency: captured.currency || "USD",
+      currency: captured.currency,
     };
     const match = matchFrozenAmount(intent, capturedAmount);
     const frozenPromo = frozenPromoFromIntent(intent);
@@ -86,7 +93,7 @@ export async function POST(req: Request) {
         providerEventId: captured.captureId || null,
         promoCode: custom.promoCode,
         amountCents: captured.amountCents,
-        currency: captured.currency || "USD",
+        currency: captured.currency,
         expectedCents: match.expectedCents,
         expectedCurrency: match.expectedCurrency,
         now,

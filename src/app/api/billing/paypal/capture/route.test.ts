@@ -59,6 +59,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
 const { capturePaypalOrder } = vi.hoisted(() => ({ capturePaypalOrder: vi.fn() }));
 vi.mock("@/lib/billing/paypal", () => ({ capturePaypalOrder }));
 
+// Spy on the grant boundary: the real implementation is called through
+// (so the happy path still exercises the production grant), but the
+// never-grant-Pro tests can assert completeProPurchase was never invoked.
+const { completeProPurchase } = vi.hoisted(() => ({ completeProPurchase: vi.fn() }));
+vi.mock("@/lib/billing/grant", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/billing/grant")>();
+  completeProPurchase.mockImplementation(actual.completeProPurchase);
+  return { ...actual, completeProPurchase };
+});
+
 const { prisma } = await import("@/lib/prisma");
 const { saveOrderIntent } = await import("@/lib/billing/intent");
 const { POST } = await import("@/app/api/billing/paypal/capture/route");
@@ -73,6 +83,7 @@ afterAll(async () => {
 
 afterEach(async () => {
   capturePaypalOrder.mockReset();
+  completeProPurchase.mockClear();
   await prisma.paymentIntent.deleteMany({});
   await prisma.payment.deleteMany({});
 });
@@ -163,5 +174,75 @@ describe("POST /api/billing/paypal/capture — ownership verified BEFORE PayPal"
     expect(payment?.status).toBe("COMPLETED");
     const user = await prisma.user.findUnique({ where: { id: ownerId } });
     expect(user?.plan).toBe("PRO");
+  });
+});
+
+describe("POST /api/billing/paypal/capture — a capture without currency never grants Pro (stage 21)", () => {
+  it.each([
+    ["absent currency_code", ""],
+    ["empty currency_code", ""],
+  ] as const)("captures with %s answer 402, keep the plan FREE, and never call completeProPurchase", async (_label, currency) => {
+    ownerId = await createTestUser("owner");
+    CURRENT_USER.id = ownerId;
+
+    const orderId = `ORD-${randomUUID()}`;
+    await intentFor(ownerId, orderId);
+    // Both brief cases arrive at the route as currency "":
+    // capturePaypalOrder coerces an ABSENT amount.currency_code to "" and
+    // passes an EMPTY one through as "" (pinned in paypal.test.ts).
+    capturePaypalOrder.mockResolvedValueOnce({
+      status: "COMPLETED",
+      orderId,
+      captureId: "CAP-NO-CURRENCY",
+      customId: JSON.stringify({ userId: ownerId, plan: "PRO_MONTHLY", promoCode: null }),
+      amountCents: 900, // matches the frozen intent amount
+      currency,
+    });
+
+    const res = await POST(captureRequest(orderId));
+    expect(res.status).toBe(402);
+    expect((await res.json()).error.code).toBe("PAYMENT_AMOUNT_MISMATCH");
+
+    // Pro is NOT granted: the grant boundary was never reached and the plan stays FREE.
+    expect(completeProPurchase).not.toHaveBeenCalled();
+    const user = await prisma.user.findUnique({ where: { id: ownerId } });
+    expect(user?.plan).toBe("FREE");
+  });
+
+  it("records the mismatch audit row with the actual empty currency — no \"USD\" substituted", async () => {
+    ownerId = await createTestUser("owner");
+    CURRENT_USER.id = ownerId;
+
+    const orderId = `ORD-${randomUUID()}`;
+    await intentFor(ownerId, orderId);
+    capturePaypalOrder.mockResolvedValueOnce({
+      status: "COMPLETED",
+      orderId,
+      captureId: "CAP-NO-CURRENCY-AUDIT",
+      customId: JSON.stringify({ userId: ownerId, plan: "PRO_MONTHLY", promoCode: null }),
+      amountCents: 900,
+      currency: "",
+    });
+
+    const res = await POST(captureRequest(orderId));
+    expect(res.status).toBe(402);
+
+    // The MISMATCH payment row keeps the empty currency verbatim.
+    const payment = await prisma.payment.findUnique({ where: { providerOrderId: orderId } });
+    expect(payment?.status).toBe("MISMATCH");
+    expect(payment?.currency).toBe("");
+
+    // The audit entry records the same: actual empty captured currency
+    // (scoped to this order so an earlier test's row cannot satisfy it).
+    const audit = await prisma.auditLog.findFirst({
+      where: {
+        action: "PAYMENT_AMOUNT_MISMATCH",
+        meta: { path: ["providerOrderId"], equals: orderId },
+      },
+    });
+    expect(audit).not.toBeNull();
+    expect((audit?.meta as Record<string, unknown>).capturedCurrency).toBe("");
+
+    expect(completeProPurchase).not.toHaveBeenCalled();
   });
 });
