@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { requestOrigin } from "@/lib/request-origin";
+import { pdfRenderBaseUrl, printPageRenderUrl, requestOrigin } from "@/lib/request-origin";
 
 /**
  * Owner review round 3: APP_URL is mandatory in production — the request
@@ -7,7 +7,7 @@ import { requestOrigin } from "@/lib/request-origin";
  * the header fallback for local convenience.
  */
 
-const ENV_KEYS = ["APP_URL", "NEXT_PUBLIC_APP_URL", "NODE_ENV"] as const;
+const ENV_KEYS = ["APP_URL", "NEXT_PUBLIC_APP_URL", "PDF_RENDER_BASE_URL", "NODE_ENV"] as const;
 
 function withEnv(values: Partial<Record<(typeof ENV_KEYS)[number], string>>, fn: () => void): void {
   // vitest's node env types NODE_ENV readonly; we only swap it for the call.
@@ -69,6 +69,39 @@ describe("requestOrigin", () => {
   it("dev: APP_URL still overrides the headers", () => {
     withEnv({ NODE_ENV: "development", APP_URL: "http://localhost:3000/" }, () => {
       expect(requestOrigin(requestWith({ host: "other.local" }))).toBe("http://localhost:3000");
+    });
+  });
+});
+
+describe("pdfRenderBaseUrl / printPageRenderUrl (stage 16)", () => {
+  afterEach(() => {
+    withEnv({}, () => {});
+  });
+
+  it("defaults to the internal container address http://localhost:3000", () => {
+    withEnv({}, () => {
+      expect(pdfRenderBaseUrl()).toBe("http://localhost:3000");
+      expect(printPageRenderUrl("q-1")).toBe("http://localhost:3000/print/q-1");
+    });
+  });
+
+  it("ignores the public APP_URL — the render browser must never fetch the public origin", () => {
+    withEnv({ APP_URL: "https://quotes.example.com", NEXT_PUBLIC_APP_URL: "https://quotes.example.com" }, () => {
+      expect(pdfRenderBaseUrl()).toBe("http://localhost:3000");
+      expect(printPageRenderUrl("q-1")).toBe("http://localhost:3000/print/q-1");
+    });
+  });
+
+  it("honors the PDF_RENDER_BASE_URL override and strips a trailing slash", () => {
+    withEnv({ PDF_RENDER_BASE_URL: "http://app:3000/" }, () => {
+      expect(pdfRenderBaseUrl()).toBe("http://app:3000");
+      expect(printPageRenderUrl("q-1")).toBe("http://app:3000/print/q-1");
+    });
+  });
+
+  it("works in production without APP_URL — the render target needs no public origin", () => {
+    withEnv({ NODE_ENV: "production" }, () => {
+      expect(printPageRenderUrl("q-1")).toBe("http://localhost:3000/print/q-1");
     });
   });
 });

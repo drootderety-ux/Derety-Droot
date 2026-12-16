@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, apiErrorResponse, requireUserId } from "@/lib/api";
 import { getEntitlements } from "@/config/pricing";
 import { pdfPageOptions } from "@/lib/pdf-page";
-import { requestOrigin } from "@/lib/request-origin";
+import { printPageRenderUrl } from "@/lib/request-origin";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { acquireRenderSlot, PDF_MAX_CONCURRENT_RENDERS } from "@/lib/pdf-semaphore";
 
@@ -48,7 +48,11 @@ export async function POST(req: Request, { params }: RouteContext) {
     ]);
     const watermark = getEntitlements(user ?? { plan: "FREE", proUntil: null }).watermark;
 
-    const printUrl = `${requestOrigin(req)}/print/${quote.id}`;
+    // Stage 16: the render browser lives in the same container as the app,
+    // so it opens the page over the INTERNAL address — the container may not
+    // be able to reach its own public APP_URL (DNS, TLS, firewall). Public
+    // APP_URL keeps its uses: share links and email links.
+    const printUrl = printPageRenderUrl(quote.id);
     let pdf: Buffer;
     try {
       const slot = await acquireRenderSlot();
