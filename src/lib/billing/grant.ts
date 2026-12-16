@@ -72,6 +72,13 @@ async function grantInTransaction(
   tx: Prisma.TransactionClient,
   intent: PurchaseIntent
 ): Promise<GrantResult> {
+  // Stage 14 fix 3: a purchase changes plan/proUntil, so it takes the same
+  // User-row FOR UPDATE lock refunds, manual grants and revokes use — as
+  // the first row lock of the transaction (consistent order, no deadlocks).
+  // Without it a purchase concurrent with a refund or another purchase
+  // could read a stale proUntil and overwrite the other's write.
+  await lockUserRow(tx, intent.userId);
+
   const existing = await tx.payment.findUnique({ where: { providerOrderId: intent.providerOrderId } });
   if (existing) return { status: "ALREADY_PROCESSED", payment: existing };
 
@@ -210,8 +217,14 @@ export type RefundStatus = "REFUNDED" | "ALREADY_PROCESSED" | "PAYMENT_NOT_FOUND
 export interface RefundEvent {
   providerOrderId: string;
   providerEventId: string;
-  /** Refunded amount for THIS event (the delta when PayPal reports partials). */
-  amountCents?: number;
+  /**
+   * Refunded amount for THIS event in cents (the delta when PayPal reports
+   * partials). Required: stage 14 fix 4 — a full refund is never inferred
+   * from a missing amount. Unprocessable payloads (no parseable amount) are
+   * rejected by the webhook layer with a PAYMENT_REFUND_UNPROCESSABLE audit
+   * entry and must never reach this function.
+   */
+  amountCents: number;
   now: Date;
 }
 
@@ -287,12 +300,14 @@ export async function recordAmountMismatch(record: MismatchRecord): Promise<"REC
 
 
 /**
- * Serialize access recomputes per user (owner addendum #3): lock the User
- * row FOR UPDATE at the start of every transaction that recomputes access —
- * concurrent refunds of different payments, partial deltas, and admin
- * grants queue up here instead of racing each other.
+ * Serialize access recomputes per user (owner addendum #3, stage 14 fixes
+ * 2+3): lock the User row FOR UPDATE as the FIRST row lock of every
+ * transaction that reads or changes plan/proUntil — refunds, purchases,
+ * manual grants and revokes queue up here instead of racing each other.
+ * One lock per transaction, always taken before anything else is read for
+ * a decision — the consistent ordering rules out deadlocks.
  */
-async function lockUserRow(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+export async function lockUserRow(tx: Prisma.TransactionClient, userId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
 }
 
@@ -342,6 +357,20 @@ async function lockUserRow(tx: Prisma.TransactionClient, userId: string): Promis
 export async function processRefundEvent(event: RefundEvent): Promise<RefundStatus> {
   try {
     return await prisma.$transaction(async (tx) => {
+      // Lightweight lookup only to resolve the lock target — the user id.
+      const paymentRef = await tx.payment.findUnique({
+        where: { providerOrderId: event.providerOrderId },
+        select: { userId: true },
+      });
+      if (!paymentRef) return "PAYMENT_NOT_FOUND";
+
+      // Stage 14 fix 2: the User-row lock is the first row lock of the
+      // transaction. Payment state and idempotency are only decided on
+      // data read AFTER the lock, so two concurrent events for the same
+      // payment can never both pass on stale meta — the second one
+      // re-reads the committed refund facts and short-circuits.
+      await lockUserRow(tx, paymentRef.userId);
+
       const payment = await tx.payment.findUnique({ where: { providerOrderId: event.providerOrderId } });
       if (!payment) return "PAYMENT_NOT_FOUND";
 
@@ -371,7 +400,9 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
 
       // Partial refund math from the CUMULATIVE refunded total (owner
       // decision): rounding never drifts across multiple partial events.
-      const eventAmountCents = event.amountCents ?? payment.amountCents;
+      // The event amount is required — a full refund is never inferred from
+      // a missing one (stage 14 fix 4).
+      const eventAmountCents = event.amountCents;
       const { targetDays, delta, refundedTotal } = partialRefundDelta({
         periodDays: payment.periodDays,
         amountCents: payment.amountCents,
@@ -410,6 +441,10 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
 
       let proUntilAfterRefund: Date | null = null;
       let planNow: "PRO" | "FREE" = "FREE";
+      // Stage 14 fix 1: a zero-delta partial refund removes no days — the
+      // recompute AND the user update are skipped entirely, access stays
+      // exactly as it is; the money fact and audit are still recorded.
+      let accessChanged = false;
       // The refunded payment's own rewritten effective end (owner addendum
       // #1) — set when the chain recompute ran, persisted in its meta.
       let targetEffectiveEndMs: number | null = null;
@@ -485,6 +520,17 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
         const latest = accessFromChains(allChains, event.now.getTime());
         proUntilAfterRefund = latest === null ? null : new Date(latest);
         planNow = proUntilAfterRefund ? "PRO" : "FREE";
+        accessChanged = true;
+      } else if (delta <= 0) {
+        // Zero-delta refund: record the ACTUAL current access in the meta —
+        // plan/proUntil are read, not written, so the audit reflects an
+        // untouched access instead of a defaulted FREE/null.
+        const currentUser = await tx.user.findUnique({
+          where: { id: payment.userId },
+          select: { plan: true, proUntil: true },
+        });
+        planNow = currentUser?.plan === "PRO" ? "PRO" : "FREE";
+        proUntilAfterRefund = currentUser?.proUntil ?? null;
       }
 
       const meta = {
@@ -515,10 +561,15 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
           meta,
         },
       });
-      await tx.user.update({
-        where: { id: payment.userId },
-        data: { plan: planNow, proUntil: proUntilAfterRefund },
-      });
+      // Stage 14 fix 1: the user write happens only when the recompute
+      // actually changed access — a zero-delta refund never touches
+      // plan/proUntil (and never drops the user to the defaulted FREE/null).
+      if (accessChanged) {
+        await tx.user.update({
+          where: { id: payment.userId },
+          data: { plan: planNow, proUntil: proUntilAfterRefund },
+        });
+      }
       await logAudit(tx, {
         actorUserId: null,
         targetUserId: payment.userId,
@@ -529,6 +580,7 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
           amountCents: eventAmountCents,
           removedDays: delta,
           fullyRefunded,
+          accessUnchanged: !accessChanged,
           proUntilAfterRefund: proUntilAfterRefund ? proUntilAfterRefund.toISOString() : null,
           planAfterRefund: planNow,
           accessNote: REFUND_ACCESS_NOTE,
@@ -603,4 +655,49 @@ async function rewriteGrantInterval(
       },
     },
   });
+}
+
+/**
+ * Stage 14 fix 4: an unprocessable refund event is never a guess and never
+ * a silent drop — the event id, ids it carried, and the reason are recorded
+ * in the audit log (action PAYMENT_REFUND_UNPROCESSABLE). The webhook layer
+ * answers 2xx so PayPal stops retrying, and access is untouched.
+ */
+export async function recordRefundUnprocessable(input: {
+  eventId: string;
+  refundId: string;
+  orderId: string | null;
+  captureId: string | null;
+  reason: "missing amount" | "missing order id";
+}): Promise<void> {
+  await logAudit(prisma, {
+    actorUserId: null,
+    targetUserId: null,
+    action: "PAYMENT_REFUND_UNPROCESSABLE",
+    meta: {
+      eventId: input.eventId,
+      refundId: input.refundId,
+      orderId: input.orderId,
+      captureId: input.captureId,
+      reason: input.reason,
+    },
+  });
+}
+
+/**
+ * Stage 14 fix 4 fallback: a real PayPal Sandbox PAYMENT.CAPTURE.REFUNDED
+ * payload carries supplementary_data.related_ids.order_id, so that is the
+ * primary refund-to-payment key. If a payload shape omits it but carries a
+ * capture id, resolve the payment by the capture id the capture route
+ * stored in providerEventId (see capture/route.ts). Webhook-granted
+ * payments store the webhook event id there and cannot be resolved this
+ * way — such payloads stay unprocessable.
+ */
+export async function resolveRefundOrderIdByCaptureId(captureId: string): Promise<string | null> {
+  if (!captureId) return null;
+  const row = await prisma.payment.findFirst({
+    where: { provider: "paypal", providerEventId: captureId },
+    select: { providerOrderId: true },
+  });
+  return row?.providerOrderId ?? null;
 }

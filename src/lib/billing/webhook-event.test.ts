@@ -101,11 +101,71 @@ describe("mapPaypalEvent", () => {
       eventId: "WH-2",
       refundId: "REFUND-1",
       orderId: "ORDER-1",
+      captureId: null,
       amountCents: 3000,
     });
   });
 
-  it("maps a refund event without an amount to 0 cents (full-refund fallback)", () => {
+  it("extracts the capture id from supplementary_data when present", () => {
+    const withCapture = {
+      ...REFUNDED_EVENT,
+      resource: {
+        ...REFUNDED_EVENT.resource,
+        supplementary_data: { related_ids: { order_id: "ORDER-1", capture_id: "CAPTURE-9" } },
+      },
+    };
+    const mapped = mapPaypalEvent(withCapture);
+    expect(mapped.kind).toBe("CAPTURE_REFUNDED");
+    if (mapped.kind === "CAPTURE_REFUNDED") {
+      expect(mapped.captureId).toBe("CAPTURE-9");
+    }
+  });
+
+  it("falls back to the rel-up capture link for the capture id", () => {
+    const withUpLink = {
+      ...REFUNDED_EVENT,
+      resource: {
+        ...REFUNDED_EVENT.resource,
+        links: [{ href: "https://api-m.sandbox.paypal.com/v2/payments/captures/CAPTURE-7", rel: "up", method: "GET" }],
+      },
+    };
+    const mapped = mapPaypalEvent(withUpLink);
+    expect(mapped.kind).toBe("CAPTURE_REFUNDED");
+    if (mapped.kind === "CAPTURE_REFUNDED") {
+      expect(mapped.captureId).toBe("CAPTURE-7");
+    }
+  });
+
+  it("maps a real Sandbox-shaped refund (amount + related_ids.order_id) to cents", () => {
+    // Shape verified against PayPal developer docs (stage 14): a real
+    // PAYMENT.CAPTURE.REFUNDED resource carries amount.value and
+    // supplementary_data.related_ids.order_id.
+    const sandboxShaped = {
+      id: "WH-SB-1",
+      event_type: "PAYMENT.CAPTURE.REFUNDED",
+      resource: {
+        id: "4R9810M554X",
+        status: "COMPLETED",
+        amount: { value: "0.01", currency_code: "USD" },
+        supplementary_data: { related_ids: { order_id: "5O190127TN364715T", capture_id: "8SS60826HT082593F" } },
+        seller_payable_breakdown: { gross_amount: { value: "0.01", currency_code: "USD" } },
+        links: [
+          { href: "https://api-m.sandbox.paypal.com/v2/payments/refunds/4R9810M554X", rel: "self", method: "GET" },
+          { href: "https://api-m.sandbox.paypal.com/v2/payments/captures/8SS60826HT082593F", rel: "up", method: "GET" },
+        ],
+      },
+    };
+    expect(mapPaypalEvent(sandboxShaped)).toEqual({
+      kind: "CAPTURE_REFUNDED",
+      eventId: "WH-SB-1",
+      refundId: "4R9810M554X",
+      orderId: "5O190127TN364715T",
+      captureId: "8SS60826HT082593F",
+      amountCents: 1,
+    });
+  });
+
+  it("maps a refund event without an amount to a null amount — never a full-refund guess (stage 14 fix 4)", () => {
     const noAmount = {
       id: "WH-2B",
       event_type: "PAYMENT.CAPTURE.REFUNDED",
@@ -117,7 +177,7 @@ describe("mapPaypalEvent", () => {
     const mapped = mapPaypalEvent(noAmount);
     expect(mapped.kind).toBe("CAPTURE_REFUNDED");
     if (mapped.kind === "CAPTURE_REFUNDED") {
-      expect(mapped.amountCents).toBe(0);
+      expect(mapped.amountCents).toBeNull();
     }
   });
 

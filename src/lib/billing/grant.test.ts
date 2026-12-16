@@ -169,7 +169,7 @@ describe("processRefundEvent", () => {
     const providerOrderId = `mock-${randomUUID()}`;
     await completeProPurchase(intent({ userId: buyer, providerOrderId, basePeriodDays: 30 }));
 
-    const status = await processRefundEvent({ providerOrderId, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000) });
+    const status = await processRefundEvent({ providerOrderId, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000), amountCents: 900 });
     expect(status).toBe("REFUNDED");
 
     const payment = await prisma.payment.findUniqueOrThrow({ where: { providerOrderId } });
@@ -184,7 +184,7 @@ describe("processRefundEvent", () => {
     expect(audit).not.toBeNull();
 
     // Replay of the same event → no-op.
-    const replay = await processRefundEvent({ providerOrderId, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000) });
+    const replay = await processRefundEvent({ providerOrderId, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000), amountCents: 900 });
     expect(replay).toBe("ALREADY_PROCESSED");
 
     const meta = payment.meta as { accessNote?: string };
@@ -200,13 +200,13 @@ describe("processRefundEvent", () => {
     const second = await completeProPurchase(intent({ userId: buyer, providerOrderId: secondOrder, basePeriodDays: 365 }));
 
     // Refund the SECOND purchase: back to where the first purchase left them.
-    await processRefundEvent({ providerOrderId: secondOrder, providerEventId: "WH-REFUND-2", now: new Date(NOW.getTime() + 2000) });
+    await processRefundEvent({ providerOrderId: secondOrder, providerEventId: "WH-REFUND-2", now: new Date(NOW.getTime() + 2000), amountCents: 900 });
     const afterSecond = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
     expect(afterSecond.plan).toBe("PRO");
     expect(afterSecond.proUntil!.getTime()).toBe(first.proUntil!.getTime());
 
     // Refund the FIRST purchase too: no Pro remains → FREE.
-    await processRefundEvent({ providerOrderId: firstOrder, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 3000) });
+    await processRefundEvent({ providerOrderId: firstOrder, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 3000), amountCents: 900 });
     const afterFirst = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
     expect(afterFirst.plan).toBe("FREE");
     expect(afterFirst.proUntil).toBeNull();
@@ -227,7 +227,7 @@ describe("processRefundEvent", () => {
     );
     expect(secondPurchase.status).toBe("GRANTED");
 
-    await processRefundEvent({ providerOrderId: firstOrder, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000) });
+    await processRefundEvent({ providerOrderId: firstOrder, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000), amountCents: 900 });
     const user = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
     expect(user.plan).toBe("PRO");
     // 365 days from the chain's original start (= NOW): exactly P2's paid days.
@@ -246,13 +246,13 @@ describe("processRefundEvent", () => {
     await completeProPurchase(intent({ userId: buyer, providerOrderId: secondOrder, basePeriodDays: 365 }));
 
     // Refund the FIRST purchase: P2's 365 days are re-anchored at the chain start.
-    await processRefundEvent({ providerOrderId: firstOrder, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000) });
+    await processRefundEvent({ providerOrderId: firstOrder, providerEventId: "WH-REFUND-1", now: new Date(NOW.getTime() + 1000), amountCents: 900 });
     const afterFirst = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
     expect(afterFirst.plan).toBe("PRO");
     expect(approx(afterFirst.proUntil!, 365)).toBe(true);
 
     // Refund the SECOND: nothing paid remains → FREE.
-    await processRefundEvent({ providerOrderId: secondOrder, providerEventId: "WH-REFUND-2", now: new Date(NOW.getTime() + 2000) });
+    await processRefundEvent({ providerOrderId: secondOrder, providerEventId: "WH-REFUND-2", now: new Date(NOW.getTime() + 2000), amountCents: 900 });
     const afterSecond = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
     expect(afterSecond.plan).toBe("FREE");
     expect(afterSecond.proUntil).toBeNull();
@@ -274,13 +274,13 @@ describe("processRefundEvent", () => {
     expect(approx(promoPurchase.proUntil!, 35)).toBe(true);
 
     // Refund the plain purchase: the promo-extended period must remain.
-    await processRefundEvent({ providerOrderId: plainOrder, providerEventId: "WH-R-PLAIN", now: new Date(NOW.getTime() + 1000) });
+    await processRefundEvent({ providerOrderId: plainOrder, providerEventId: "WH-R-PLAIN", now: new Date(NOW.getTime() + 1000), amountCents: 900 });
     const afterPlain = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
     expect(afterPlain.plan).toBe("PRO");
     expect(afterPlain.proUntil!.getTime()).toBe(promoPurchase.proUntil!.getTime());
 
     // Refund the promo purchase too: nothing paid remains → FREE.
-    await processRefundEvent({ providerOrderId: promoOrder, providerEventId: "WH-R-PROMO", now: new Date(NOW.getTime() + 2000) });
+    await processRefundEvent({ providerOrderId: promoOrder, providerEventId: "WH-R-PROMO", now: new Date(NOW.getTime() + 2000), amountCents: 900 });
     const afterPromo = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
     expect(afterPromo.plan).toBe("FREE");
     expect(afterPromo.proUntil).toBeNull();
@@ -296,11 +296,12 @@ describe("processRefundEvent", () => {
 
     // Refund the 365-day purchase first: only the 30-day first purchase
     // remains, ending at NOW + 30d.
-    await processRefundEvent({ providerOrderId: secondOrder, providerEventId: "WH-R-LONG", now: new Date(NOW.getTime() + 1000) });
+    await processRefundEvent({ providerOrderId: secondOrder, providerEventId: "WH-R-LONG", now: new Date(NOW.getTime() + 1000), amountCents: 900 });
     // Refund the 30-day purchase at a moment when its period has lapsed.
     await processRefundEvent({
       providerOrderId: firstOrder,
       providerEventId: "WH-R-LAPSED",
+      amountCents: 900,
       now: new Date(NOW.getTime() + 31 * DAY_MS),
     });
     const user = await prisma.user.findUniqueOrThrow({ where: { id: buyer } });
@@ -329,7 +330,7 @@ describe("processRefundEvent", () => {
     const refundableOrder = `mock-${randomUUID()}`;
     await completeProPurchase(intent({ userId: buyer, providerOrderId: refundableOrder, basePeriodDays: 30 }));
 
-    await processRefundEvent({ providerOrderId: refundableOrder, providerEventId: "WH-R-LEGACY", now: new Date(NOW.getTime() + 1000) });
+    await processRefundEvent({ providerOrderId: refundableOrder, providerEventId: "WH-R-LEGACY", now: new Date(NOW.getTime() + 1000), amountCents: 900 });
     const payment = await prisma.payment.findUniqueOrThrow({ where: { providerOrderId: refundableOrder } });
     expect(payment.status).toBe("REFUNDED");
     const meta = payment.meta as { refundNeedsManualReview?: boolean };
@@ -345,7 +346,7 @@ describe("processRefundEvent", () => {
   });
 
   it("reports PAYMENT_NOT_FOUND for an unknown order", async () => {
-    const status = await processRefundEvent({ providerOrderId: "missing-order", providerEventId: "WH-X", now: NOW });
+    const status = await processRefundEvent({ providerOrderId: "missing-order", providerEventId: "WH-X", amountCents: 900, now: NOW });
     expect(status).toBe("PAYMENT_NOT_FOUND");
   });
 });
@@ -475,6 +476,7 @@ describe("stage 12: chain accounting (rule B)", () => {
     const attempt = await processRefundEvent({
       providerOrderId: february.orderId,
       providerEventId: "GAP-R-MANUAL",
+      amountCents: 900,
       now: new Date(day(33)),
     });
     expect(attempt).toBe("NOT_REFUNDABLE");
@@ -612,6 +614,7 @@ describe("stage 12: chain accounting (rule B)", () => {
     const attempt = await processRefundEvent({
       providerOrderId: grant.orderId,
       providerEventId: "MAN-R1",
+      amountCents: 900,
       now: new Date(day(5)),
     });
     expect(attempt).toBe("NOT_REFUNDABLE");
