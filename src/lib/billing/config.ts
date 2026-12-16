@@ -32,9 +32,14 @@ export function getPaypalConfig(): PaypalConfig | null {
 
 /**
  * Mock billing (PAYPAL_MOCK=1) emulates a successful capture without PayPal
- * so smoke checks and tests run keyless. Never enable it in production.
+ * so smoke checks and tests run keyless.
+ *
+ * Server-side ban (stage 20): in a production NODE_ENV mock billing is
+ * ALWAYS disabled, regardless of PAYPAL_MOCK — a stray `PAYPAL_MOCK=1` in a
+ * production environment must never hand out Pro without payment.
  */
 export function isMockBillingEnabled(): boolean {
+  if (process.env.NODE_ENV === "production") return false;
   return process.env.PAYPAL_MOCK === "1";
 }
 
