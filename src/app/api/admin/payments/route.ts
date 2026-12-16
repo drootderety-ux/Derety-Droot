@@ -74,6 +74,12 @@ export async function GET(req: Request) {
         periodDays: payment.periodDays,
         status: payment.status,
         meta: payment.meta,
+        // Stage 12: legacy/unreliable grant data could not be recomputed on
+        // refund — one boolean so an admin can spot the row (no new UI).
+        refundNeedsManualReview:
+          typeof payment.meta === "object" &&
+          payment.meta !== null &&
+          (payment.meta as { refundNeedsManualReview?: unknown }).refundNeedsManualReview === true,
         createdAt: payment.createdAt.toISOString(),
       })),
       total,

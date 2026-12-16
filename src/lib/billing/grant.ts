@@ -3,6 +3,16 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { proUntilAfter } from "@/lib/billing/pro-until";
 import { checkPromo, isPromoType, type PromoData } from "@/lib/billing/promo";
+import {
+  accessFromChains,
+  auditEntryToRecord,
+  buildChains,
+  grantToRecord,
+  partialRefundDelta,
+  readMeta,
+  rechainAfterRemoval,
+  type GrantRecord,
+} from "@/lib/billing/chain-accounting";
 import { ApiError } from "@/lib/api-error";
 
 /**
@@ -195,11 +205,13 @@ export async function completeProPurchase(intent: PurchaseIntent): Promise<Grant
   }
 }
 
-export type RefundStatus = "REFUNDED" | "ALREADY_PROCESSED" | "PAYMENT_NOT_FOUND";
+export type RefundStatus = "REFUNDED" | "ALREADY_PROCESSED" | "PAYMENT_NOT_FOUND" | "NOT_REFUNDABLE";
 
 export interface RefundEvent {
   providerOrderId: string;
   providerEventId: string;
+  /** Refunded amount for THIS event (the delta when PayPal reports partials). */
+  amountCents?: number;
   now: Date;
 }
 
@@ -273,53 +285,222 @@ export async function recordAmountMismatch(record: MismatchRecord): Promise<"REC
   }
 }
 
+
 /**
- * Mark a payment refunded and cut the granted period (owner review item 7,
- * reworked in round 4): the refund shortens access by exactly the refunded
- * purchase's own period. The new proUntil is the LATEST period end among the
- * user's remaining paid payments (each recorded meta.grantedProUntil at
- * grant time); when none remain or the latest already lapsed, the user
- * drops to FREE. Order-invariant: whatever order refunds arrive in, the
- * remaining paid periods decide the outcome — a refund can never erase
- * access paid for by another purchase. Idempotent by providerEventId.
+ * Serialize access recomputes per user (owner addendum #3): lock the User
+ * row FOR UPDATE at the start of every transaction that recomputes access —
+ * concurrent refunds of different payments, partial deltas, and admin
+ * grants queue up here instead of racing each other.
+ */
+async function lockUserRow(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+}
+
+/**
+ * Chain-based refund accounting (stage 12, owner rule B refined for gaps).
+ *
+ * Every Pro grant — a completed Payment (paid or manual, meta.grantedProUntil)
+ * or a legacy ADMIN_GRANT_PRO audit entry — is a record of (days, end) with
+ * interval [end − days, end]. Grants whose intervals overlap or abut form
+ * one CHAIN. A refund (full or partial delta) removes exactly the computed
+ * days from the refunded payment's chain; the chain is re-anchored at its
+ * ORIGINAL start (min start over all grants originally in the chain,
+ * refunded ones included). Chains granted AFTER a gap — their intervals
+ * start after the refunded chain's end — are untouched (the owner's
+ * counterexample: refunding a lapsed January payment must not eat a
+ * February manual grant). After the removal, every SURVIVING grant of the
+ * affected chain gets its effective end rewritten into meta.grantedProUntil
+ * (original chain start + packed surviving days — owner addendum #1), so a
+ * later purchase overlapping a stale stored interval can never be wrongly
+ * merged into the chain. proUntil' = max over chains of their new ends,
+ * floored at the refund time; with no surviving access the user drops to
+ * FREE (proUntil null). Accounting is in DAYS, not calendar blocks, so the
+ * outcome does not depend on refund order — chains are recomputed from the
+ * surviving records every time.
+ *
+ * Idempotency (owner addendum #2): every processed refund event id is
+ * appended to meta.refundEventIds of the refunded payment (partial refunds
+ * send several distinct events); an id already on record short-circuits to
+ * ALREADY_PROCESSED. A payment whose refund is only PARTIAL stays
+ * status COMPLETED — its remaining days keep counting; it becomes REFUNDED
+ * only when the cumulative refunded total covers the full amount.
+ *
+ * Manual grants (provider "manual") are never refund targets: their
+ * processing returns NOT_REFUNDABLE — a status mapped like
+ * ALREADY_PROCESSED (a 2xx "handled" answer to PayPal): PayPal can only
+ * refund money it captured, so a refund event against a manual row is an
+ * anomaly to ignore, not to retry.
+ *
+ * Legacy or unreliable records (periodDays <= 0, or meta.grantedProUntil
+ * missing/unparseable) are never guessed at — no 30-day fallback, annual
+ * plans exist: the PayPal money fact is recorded (status REFUNDED +
+ * meta.refundNeedsManualReview with a reason + audit entry) but access is
+ * NOT recomputed. The same applies when any OTHER surviving grant of the
+ * target's chain is unreliable — the chain recompute is only safe when
+ * every grant in the chain has days + end.
  */
 export async function processRefundEvent(event: RefundEvent): Promise<RefundStatus> {
   try {
     return await prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUnique({ where: { providerOrderId: event.providerOrderId } });
       if (!payment) return "PAYMENT_NOT_FOUND";
-      // providerEventId is the idempotency anchor for refund events.
-      if (payment.status === "REFUNDED" || payment.providerEventId === event.providerEventId) {
+
+      const paymentMeta = readMeta(payment.meta);
+      const processedEventIds = Array.isArray(paymentMeta.refundEventIds)
+        ? (paymentMeta.refundEventIds as unknown[]).filter((id): id is string => typeof id === "string")
+        : [];
+      // providerEventId is the idempotency anchor for refund events — any
+      // event already on record (own capture or an earlier refund event)
+      // is a replay.
+      if (
+        payment.status === "REFUNDED" ||
+        payment.providerEventId === event.providerEventId ||
+        processedEventIds.includes(event.providerEventId)
+      ) {
         return "ALREADY_PROCESSED";
       }
 
-      const existingMeta = typeof payment.meta === "object" && payment.meta !== null ? payment.meta : {};
+      // Manual grants never took money through PayPal; a refund event for
+      // one is an anomaly — do not touch access (owner requirement).
+      if (payment.provider === "manual") return "NOT_REFUNDABLE";
 
-      // Latest period end still paid for by OTHER payments (status COMPLETED,
-      // i.e. not REFUNDED; MISMATCH payments granted nothing and carry no
-      // grantedProUntil, so they are excluded by construction). Payments from
-      // before grantedProUntil was recorded (round 4) keep only the old
-      // previousProUntil meta; their period end cannot be reconstructed
-      // reliably, so they contribute nothing — a mixed stack stays anchored
-      // to the periods we can measure.
-      const otherPayments = await tx.payment.findMany({
-        where: { userId: payment.userId, status: "COMPLETED", id: { not: payment.id } },
-        select: { meta: true },
+      await lockUserRow(tx, payment.userId);
+
+      const { records: grantRecords, paidRowsById } = await collectGrantRecords(tx, payment.userId);
+      const target = grantToRecord(payment);
+
+      // Partial refund math from the CUMULATIVE refunded total (owner
+      // decision): rounding never drifts across multiple partial events.
+      const eventAmountCents = event.amountCents ?? payment.amountCents;
+      const { targetDays, delta, refundedTotal } = partialRefundDelta({
+        periodDays: payment.periodDays,
+        amountCents: payment.amountCents,
+        meta: payment.meta,
+        eventAmountCents,
       });
-      let remainingUntilMs = 0;
-      for (const other of otherPayments) {
-        const otherMeta = typeof other.meta === "object" && other.meta !== null ? other.meta : {};
-        const raw = (otherMeta as { grantedProUntil?: unknown }).grantedProUntil;
-        const untilMs = typeof raw === "string" ? new Date(raw).getTime() : Number.NaN;
-        if (!Number.isNaN(untilMs) && untilMs > remainingUntilMs) remainingUntilMs = untilMs;
+      const fullyRefunded = refundedTotal >= payment.amountCents;
+
+      const unreliableReason =
+        payment.periodDays <= 0
+          ? `periodDays ${payment.periodDays} — the granted period cannot be reconstructed`
+          : !reliableEnd(payment)
+            ? "meta.grantedProUntil is missing or unparseable"
+            : null;
+
+      // Gather the target's ORIGINAL chain (before any rewrite).
+      // grantRecords already includes the refunded payment — its row is
+      // still COMPLETED at read time and its FULL interval is exactly what
+      // defines the original chain (appending `target` again would
+      // double-count its days). An unreliable target never enters a chain
+      // (buildChains excludes it), which routes the legacy path below.
+      const chainsWithTarget = buildChains(grantRecords);
+      const targetChain = chainsWithTarget.find((chain) =>
+        chain.grants.some((grant) => grant.key === target.key)
+      );
+      // Unreliable records (periodDays <= 0, or grantedProUntil missing /
+      // unparseable) have no provable interval: their start would be ≥ their
+      // creation and their end is unbounded, so they can never be shown to
+      // sit OUTSIDE the target's chain. A recompute is only safe when every
+      // grant it touches has days + end — flag for a human instead.
+      const unreliableGrants = grantRecords.filter((record) => !record.reliable);
+      const chainHasUnreliable =
+        unreliableReason !== null ||
+        unreliableGrants.length > 0 ||
+        targetChain === undefined;
+
+      let proUntilAfterRefund: Date | null = null;
+      let planNow: "PRO" | "FREE" = "FREE";
+      // The refunded payment's own rewritten effective end (owner addendum
+      // #1) — set when the chain recompute ran, persisted in its meta.
+      let targetEffectiveEndMs: number | null = null;
+
+      if (chainHasUnreliable) {
+        // Legacy/unreliable data: record the PayPal money fact, flag for a
+        // human, never guess the period (annual plans exist) and never
+        // recompute access from data that cannot be measured.
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: {
+            status: "REFUNDED",
+            providerEventId: payment.providerEventId ?? event.providerEventId,
+            meta: {
+              ...paymentMeta,
+              refundedAt: event.now.toISOString(),
+              refundEventIds: [...processedEventIds, event.providerEventId],
+              refundedAmountCents: refundedTotal,
+              removedDays: targetDays,
+              refundNeedsManualReview: true,
+              refundNeedsManualReviewReason: unreliableReason ?? "chain contains an unreliable grant",
+              accessNote: REFUND_ACCESS_NOTE,
+            },
+          },
+        });
+        await logAudit(tx, {
+          actorUserId: null,
+          targetUserId: payment.userId,
+          action: "PAYMENT_REFUNDED",
+          meta: {
+            providerOrderId: payment.providerOrderId,
+            providerEventId: event.providerEventId,
+            amountCents: eventAmountCents,
+            refundNeedsManualReview: true,
+            reason: unreliableReason ?? "chain contains an unreliable grant",
+            accessNote: REFUND_ACCESS_NOTE,
+          },
+        });
+        return "REFUNDED";
       }
-      // No remaining paid period, or the latest one already lapsed → FREE.
-      const proUntilAfterRefund = remainingUntilMs > event.now.getTime() ? new Date(remainingUntilMs) : null;
-      const planNow = proUntilAfterRefund ? "PRO" : "FREE";
+
+      if (delta > 0 && targetChain) {
+        // Days removed from the target's chain, chain re-anchored at its
+        // original start; surviving grants are packed back-to-back and each
+        // survivor's stored meta.grantedProUntil is rewritten to its new
+        // effective end (owner addendum #1 — stale intervals must not merge
+        // with later purchases).
+        const effectiveEnds = rechainAfterRemoval(targetChain, target, delta);
+        targetEffectiveEndMs = effectiveEnds.get(target.key) ?? null;
+        for (const grant of targetChain.grants) {
+          const effectiveEnd = effectiveEnds.get(grant.key);
+          if (effectiveEnd === undefined) continue; // grant fully consumed
+          if (grant.fromAudit) continue; // audit-sourced grant has no Payment row
+          await rewriteGrantInterval(tx, paidRowsById, grant.paymentId!, effectiveEnd);
+        }
+
+        // Recompute access from ALL chains over the in-memory records —
+        // every survivor of the affected chain carries its freshly computed
+        // effective end (matching the meta.grantedProUntil rewrites above),
+        // the refunded payment is reduced to its surviving days, and every
+        // untouched later chain keeps its stored interval. A DB re-read
+        // here would race: the rewrites' visibility is not guaranteed
+        // mid-transaction.
+        const survivorRecords = grantRecords.map((record) => {
+          if (record.key === target.key) {
+            return { ...record, removedDays: targetDays, endMs: effectiveEnds.get(record.key) ?? record.endMs };
+          }
+          const effectiveEnd = effectiveEnds.get(record.key);
+          if (effectiveEnd !== undefined) return { ...record, endMs: effectiveEnd };
+          return record; // not in the affected chain
+        });
+        const allChains = buildChains(survivorRecords);
+        const latest = accessFromChains(allChains, event.now.getTime());
+        proUntilAfterRefund = latest === null ? null : new Date(latest);
+        planNow = proUntilAfterRefund ? "PRO" : "FREE";
+      }
 
       const meta = {
-        ...existingMeta,
+        ...paymentMeta,
+        // A partially refunded target keeps its (rewritten) effective end
+        // consistent with the interval rewrite performed above; a fully
+        // refunded row is excluded from chains by status, so its stored
+        // end no longer matters.
+        grantedProUntil:
+          targetEffectiveEndMs !== null
+            ? new Date(targetEffectiveEndMs).toISOString()
+            : (paymentMeta.grantedProUntil as string | undefined),
         refundedAt: event.now.toISOString(),
+        refundEventIds: [...processedEventIds, event.providerEventId],
+        refundedAmountCents: refundedTotal,
+        removedDays: targetDays,
         accessNote: REFUND_ACCESS_NOTE,
         proUntilAfterRefund: proUntilAfterRefund ? proUntilAfterRefund.toISOString() : null,
         planAfterRefund: planNow,
@@ -327,7 +508,9 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
       await tx.payment.update({
         where: { id: payment.id },
         data: {
-          status: "REFUNDED",
+          // Partial refunds keep the payment COMPLETED — its remaining
+          // days must keep counting; REFUNDED only when fully covered.
+          status: fullyRefunded ? "REFUNDED" : "COMPLETED",
           providerEventId: payment.providerEventId ?? event.providerEventId,
           meta,
         },
@@ -343,7 +526,9 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
         meta: {
           providerOrderId: payment.providerOrderId,
           providerEventId: event.providerEventId,
-          amountCents: payment.amountCents,
+          amountCents: eventAmountCents,
+          removedDays: delta,
+          fullyRefunded,
           proUntilAfterRefund: proUntilAfterRefund ? proUntilAfterRefund.toISOString() : null,
           planAfterRefund: planNow,
           accessNote: REFUND_ACCESS_NOTE,
@@ -355,4 +540,67 @@ export async function processRefundEvent(event: RefundEvent): Promise<RefundStat
     if (isUniqueViolation(error)) return "ALREADY_PROCESSED";
     throw error;
   }
+}
+
+function reliableEnd(payment: Payment): boolean {
+  const meta = readMeta(payment.meta);
+  const raw = meta.grantedProUntil;
+  return typeof raw === "string" && !Number.isNaN(new Date(raw).getTime());
+}
+
+/**
+ * Grants of one user for chain construction: completed Payment rows plus
+ * legacy ADMIN_GRANT_PRO audit entries (owner addendum #4). Dedupe rule
+ * (documented, owner-approved choice): a manual Payment row records the id
+ * of the audit entry it backfills in meta.auditEntryId at creation, and an
+ * audit entry is skipped when such a Payment row exists — the Payment row
+ * represents the grant, the audit entry does not count twice. Returns the
+ * reconstructed records plus the raw rows by id (refund interval rewrites
+ * merge fresh meta on top of them).
+ */
+async function collectGrantRecords(
+  tx: Prisma.TransactionClient,
+  userId: string
+): Promise<{ records: GrantRecord[]; paidRowsById: Map<string, Payment> }> {
+  const paidRows = await tx.payment.findMany({
+    where: { userId, status: "COMPLETED" },
+  });
+  const backfilledAuditIds = new Set(
+    paidRows
+      .map((row) => readMeta(row.meta).auditEntryId)
+      .filter((id): id is string => typeof id === "string")
+  );
+  const auditEntries = await tx.auditLog.findMany({
+    where: { targetUserId: userId, action: "ADMIN_GRANT_PRO" },
+  });
+  const auditRecords = auditEntries
+    .filter((entry) => !backfilledAuditIds.has(entry.id))
+    .map(auditEntryToRecord)
+    .filter((record): record is GrantRecord => record !== null);
+  return {
+    records: [...paidRows.map(grantToRecord), ...auditRecords],
+    paidRowsById: new Map(paidRows.map((row) => [row.id, row])),
+  };
+}
+
+/**
+ * Interval rewrite for one surviving grant (owner addendum #1): the stored
+ * meta.grantedProUntil becomes the grant's effective end after the recompute.
+ */
+async function rewriteGrantInterval(
+  tx: Prisma.TransactionClient,
+  paidRowsById: Map<string, Payment>,
+  paymentId: string,
+  effectiveEndMs: number
+): Promise<void> {
+  const row = paidRowsById.get(paymentId);
+  await tx.payment.update({
+    where: { id: paymentId },
+    data: {
+      meta: {
+        ...readMeta(row?.meta),
+        grantedProUntil: new Date(effectiveEndMs).toISOString(),
+      },
+    },
+  });
 }

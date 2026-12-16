@@ -22,6 +22,8 @@ export type MappedPaypalEvent =
       eventId: string;
       refundId: string;
       orderId: string | null;
+      /** Refunded amount of THIS event in cents (partial refunds send their delta). */
+      amountCents: number;
     }
   | { kind: "IGNORED" };
 
@@ -103,11 +105,13 @@ export function mapPaypalEvent(event: unknown): MappedPaypalEvent {
   }
 
   if (eventType === "PAYMENT.CAPTURE.REFUNDED") {
+    const refundAmountValue = str(asRecord(resource.amount)?.value);
     return {
       kind: "CAPTURE_REFUNDED",
       eventId,
       refundId: str(resource.id) ?? "",
       orderId: str(asRecord(asRecord(resource.supplementary_data)?.related_ids)?.order_id),
+      amountCents: refundAmountValue ? Math.round(parseFloat(refundAmountValue) * 100) : 0,
     };
   }
 
