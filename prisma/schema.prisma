@@ -1,18 +1,14 @@
-// SQLite does not support Prisma enums or Decimal:
-// enum-like columns are String with documented allowed values,
-// decimal amounts use Float (rates/quantities) or Int (minor units).
-// Monetary amounts are always stored in minor units (cents).
+// Enum-like columns are String with documented allowed values,
+// monetary amounts are always stored in minor units (cents).
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  // Dev: sqlite. Production (Docker/README "Deployment"): postgresql.
-  // Switching: change provider, point DATABASE_URL at the Postgres URL, and
-  // regenerate migrations from scratch (the SQL dialects differ) —
-  // see README "Switching to PostgreSQL" for the step-by-step.
-  provider = "sqlite"
+  // PostgreSQL 16 — the only supported database, local dev included
+  // (docker-compose.yml runs the dev instance; see README "Deployment").
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 

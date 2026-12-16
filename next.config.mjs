@@ -19,7 +19,10 @@ const CSP_PARTS = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   // PayPal checkout loads the SDK and its iframe from these origins.
-  "script-src-elem 'self' https://www.paypal.com https://www.sandbox.paypal.com https://www.paypalobjects.com",
+  // 'unsafe-inline' is required here too: script-src-elem, when present,
+  // overrides script-src for <script> elements, so without it Next's inline
+  // bootstrap scripts are blocked and pages break with CSP errors.
+  "script-src-elem 'self' 'unsafe-inline' https://www.paypal.com https://www.sandbox.paypal.com https://www.paypalobjects.com",
   "frame-src https://www.paypal.com https://www.sandbox.paypal.com",
   "connect-src 'self' https://www.paypal.com https://www.sandbox.paypal.com",
   "object-src 'none'",

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check, Minus } from "lucide-react";
+import { Check } from "lucide-react";
 import { auth } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,22 +29,6 @@ function LimitValue({ value, t }: { value: number | null; t: AppStrings }) {
         </>
       ) : (
         value
-      )}
-    </span>
-  );
-}
-
-function ViewNotifications({ enabled, t }: { enabled: boolean; t: AppStrings }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      {enabled ? (
-        <>
-          <Check className="h-4 w-4 text-primary" aria-hidden /> {t.pricing.yes}
-        </>
-      ) : (
-        <>
-          <Minus className="h-4 w-4" aria-hidden /> {t.pricing.no}
-        </>
       )}
     </span>
   );
@@ -111,10 +95,6 @@ export default async function PricingPage() {
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t.pricing.limitWatermark}</span>
                 <span>{plan.watermark ? t.pricing.yes : t.pricing.no}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t.pricing.limitViewNotifications}</span>
-                <ViewNotifications enabled={plan.viewNotifications} t={t} />
               </div>
             </CardContent>
             <CardFooter>

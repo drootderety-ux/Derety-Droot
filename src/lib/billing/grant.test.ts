@@ -1,23 +1,31 @@
 /**
- * Transactional grant tests against a real SQLite database (migrations are
- * applied once for this file). These prove the idempotency anchors — the
+ * Transactional grant tests against a real PostgreSQL database (migrations
+ * are applied once for this file). These prove the idempotency anchors — the
  * unique providerOrderId and the optimistic promo reservation — behave under
  * repeated and concurrent-looking calls.
+ *
+ * Requires TEST_DATABASE_URL (Postgres; a per-run schema is created and
+ * dropped inside it). CI provides it as a service container; locally start
+ * `docker compose up -d db` and pass the same URL.
  */
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
-import os from "node:os";
-import fs from "node:fs";
 import type { PurchaseIntent } from "@/lib/billing/grant";
 
-const DB_FILE = path.join(os.tmpdir(), `qq-grant-test-${process.pid}-${randomUUID().slice(0, 8)}.db`);
-process.env.DATABASE_URL = `file:${DB_FILE}`;
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+if (!TEST_DATABASE_URL) {
+  throw new Error("TEST_DATABASE_URL is required (PostgreSQL). See README \"Running the tests\".");
+}
+
+const SCHEMA = `test_grant_${process.pid}_${randomUUID().slice(0, 8)}`;
+const DATABASE_URL = `${TEST_DATABASE_URL}${TEST_DATABASE_URL.includes("?") ? "&" : "?"}schema=${SCHEMA}`;
+process.env.DATABASE_URL = DATABASE_URL;
 execSync("npx prisma migrate deploy", {
   // src/lib/billing -> repo root
   cwd: path.join(import.meta.dirname, "../../.."),
-  env: { ...process.env, DATABASE_URL: `file:${DB_FILE}` },
+  env: { ...process.env, DATABASE_URL },
   stdio: "pipe",
 });
 
@@ -41,9 +49,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${SCHEMA}" CASCADE`);
   await prisma.$disconnect();
-  fs.rmSync(DB_FILE, { force: true });
-  fs.rmSync(`${DB_FILE}-journal`, { force: true });
 });
 
 function intent(overrides: Partial<PurchaseIntent> & Pick<PurchaseIntent, "userId">): PurchaseIntent {
@@ -149,7 +156,7 @@ describe("completeProPurchase", () => {
     const providerOrderId = `mock-${randomUUID()}`;
     await completeProPurchase(intent({ userId: buyer, providerOrderId }));
     const entry = await prisma.auditLog.findFirst({
-      where: { action: "PAYMENT_COMPLETED", meta: { path: "providerOrderId", equals: providerOrderId } },
+      where: { action: "PAYMENT_COMPLETED", meta: { path: ["providerOrderId"], equals: providerOrderId } },
     });
     expect(entry).not.toBeNull();
     expect(entry!.actorUserId).toBe(buyer);

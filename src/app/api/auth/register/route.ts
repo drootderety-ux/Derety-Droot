@@ -38,16 +38,21 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!isProdEmailConfigured() && process.env.NODE_ENV === "production") {
+      // Registration requires a deliverable verification email; without SMTP
+      // in production the flow cannot complete. Checked before the account
+      // lookup so the status code cannot leak whether the address is free.
+      throw new ApiError(503, "EMAIL_NOT_CONFIGURED", "Email delivery is not configured. Please try again later.");
+    }
+
     const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existing) {
       // Same generic text as the success path — no account-existence signal.
+      // bcrypt hashing matches the success path's dominant cost, so the
+      // response time does not become an account-existence oracle (the
+      // lookup itself is cheap on both paths).
+      await hash(password, 12);
       return Response.json({ ok: true, message: "Check your inbox to confirm your email." });
-    }
-
-    if (!isProdEmailConfigured() && process.env.NODE_ENV === "production") {
-      // Registration requires a deliverable verification email; without SMTP
-      // in production the flow cannot complete.
-      throw new ApiError(503, "EMAIL_NOT_CONFIGURED", "Email delivery is not configured. Please try again later.");
     }
 
     const passwordHash = await hash(password, 12);

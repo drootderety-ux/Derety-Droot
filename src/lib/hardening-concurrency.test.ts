@@ -1,20 +1,28 @@
 /**
- * Concurrency tests against a real SQLite database (owner review items 3, 4,
- * 8): the atomic decision, the persistent rate limiter, and the Free-plan
- * quota gate must hold under parallel callers.
+ * Concurrency tests against a real PostgreSQL database (owner review items
+ * 3, 4, 8): the atomic decision, the persistent rate limiter, and the
+ * Free-plan quota gate must hold under parallel callers.
+ *
+ * Requires TEST_DATABASE_URL (Postgres; a per-run schema is created and
+ * dropped inside it). CI provides it as a service container; locally start
+ * `docker compose up -d db` and pass the same URL.
  */
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
-import os from "node:os";
-import fs from "node:fs";
 
-const DB_FILE = path.join(os.tmpdir(), `qq-hardening-test-${process.pid}-${randomUUID().slice(0, 8)}.db`);
-process.env.DATABASE_URL = `file:${DB_FILE}`;
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+if (!TEST_DATABASE_URL) {
+  throw new Error("TEST_DATABASE_URL is required (PostgreSQL). See README \"Running the tests\".");
+}
+
+const SCHEMA = `test_hardening_${process.pid}_${randomUUID().slice(0, 8)}`;
+const DATABASE_URL = `${TEST_DATABASE_URL}${TEST_DATABASE_URL.includes("?") ? "&" : "?"}schema=${SCHEMA}`;
+process.env.DATABASE_URL = DATABASE_URL;
 execSync("npx prisma migrate deploy", {
   cwd: path.join(import.meta.dirname, "../.."),
-  env: { ...process.env, DATABASE_URL: `file:${DB_FILE}` },
+  env: { ...process.env, DATABASE_URL },
   stdio: "pipe",
 });
 
@@ -59,9 +67,8 @@ async function makeSentQuote(userId: string, opts: { validUntil?: Date | null } 
 }
 
 afterAll(async () => {
+  await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${SCHEMA}" CASCADE`);
   await prisma.$disconnect();
-  fs.rmSync(DB_FILE, { force: true });
-  fs.rmSync(`${DB_FILE}-journal`, { force: true });
 });
 
 describe("applyDecisionAtomic (owner review item 3)", () => {

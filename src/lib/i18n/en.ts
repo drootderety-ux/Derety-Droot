@@ -196,7 +196,6 @@ export const en = {
     limitClients: "Clients",
     limitTemplates: "Templates",
     limitWatermark: "Watermark on PDF",
-    limitViewNotifications: "View notifications",
     included: "Included",
     startFree: "Start free",
     upgrade: "Upgrade",

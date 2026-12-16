@@ -1,8 +1,7 @@
 /**
  * Persistent fixed-window rate limiter backed by the database (RateLimitBucket
  * table). Replaces the in-memory login limiter: buckets survive restarts and
- * are shared by every instance behind the same DATABASE_URL, on both SQLite
- * and PostgreSQL.
+ * are shared by every instance behind the same DATABASE_URL.
  *
  * Atomicity: the window check and the increment are a single conditional
  * `updateMany` — `where: { key, windowStart, count: { lt: max } }`. Two
@@ -31,6 +30,9 @@ export const RATE_LIMITS = {
   forgotPassword: { max: 3, windowMs: 60 * 60_000 },
   // Public quote page: 30 view pings per IP+token per minute.
   publicQuotePage: { max: 30, windowMs: 60_000 },
+  // Public approve/reject: 10 decisions per IP+token per minute — a separate,
+  // tighter budget than the page view (each hit costs a decision write).
+  publicDecision: { max: 10, windowMs: 60_000 },
   // PDF export: 10 renders per user per hour (each render costs a Chromium).
   pdfRender: { max: 10, windowMs: 60 * 60_000 },
 } as const satisfies Record<string, LimitRule>;

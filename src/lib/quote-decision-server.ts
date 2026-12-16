@@ -42,26 +42,40 @@ export async function applyDecisionAtomic(
     return { outcome: planned, appliedByThisRequest: false };
   }
 
-  const update = await prisma.quote.updateMany({
-    where: {
-      id: quoteId,
-      publicToken,
-      status: "SENT",
-      decidedAt: null,
-      // Expiry check in the same atomically-evaluated predicate.
-      OR: [{ validUntil: null }, { validUntil: { gt: now } }],
-    },
-    data: {
-      status: planned.update.status,
-      decidedAt: planned.update.decidedAt,
-      decisionByName: planned.update.decisionByName,
-      decisionComment: planned.update.decisionComment,
-      decisionIp: planned.update.decisionIp,
-      decisionUserAgent: planned.update.decisionUserAgent,
-    },
+  // The conditional update and the event write are one transaction: a
+  // decision can never be recorded without its QUOTE_EVENT row (owner
+  // review item 3), and a crash between the two leaves no half-state.
+  const winner = await prisma.$transaction(async (tx) => {
+    const update = await tx.quote.updateMany({
+      where: {
+        id: quoteId,
+        publicToken,
+        status: "SENT",
+        decidedAt: null,
+        // Expiry check in the same atomically-evaluated predicate.
+        OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+      },
+      data: {
+        status: planned.update.status,
+        decidedAt: planned.update.decidedAt,
+        decisionByName: planned.update.decisionByName,
+        decisionComment: planned.update.decisionComment,
+        decisionIp: planned.update.decisionIp,
+        decisionUserAgent: planned.update.decisionUserAgent,
+      },
+    });
+    if (update.count === 0) return false;
+    await tx.quoteEvent.create({
+      data: {
+        quoteId,
+        type: planned.eventType,
+        meta: { by: planned.update.decisionByName, comment: planned.update.decisionComment },
+      },
+    });
+    return true;
   });
 
-  if (update.count === 0) {
+  if (!winner) {
     // Lost the race, expired between load and write, or re-opened by the
     // owner. Re-read and answer from the CURRENT state — never invent one.
     const fresh = await prisma.quote.findUnique({
@@ -73,14 +87,6 @@ export async function applyDecisionAtomic(
       : { kind: "error" as const, code: "QUOTE_NOT_SENT" as const, message: "Document not found." };
     return { outcome, appliedByThisRequest: false };
   }
-
-  await prisma.quoteEvent.create({
-    data: {
-      quoteId,
-      type: planned.eventType,
-      meta: { by: planned.update.decisionByName, comment: planned.update.decisionComment },
-    },
-  });
 
   return { outcome: planned, appliedByThisRequest: true };
 }

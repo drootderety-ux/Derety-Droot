@@ -1,24 +1,32 @@
 # QuickQuote
 
 Quote & estimate generator SaaS for small businesses and contractors (US market).
-MVP complete — all seven build stages are merged.
+MVP complete — all build stages are merged.
 
 ## Stack
 
 - Next.js 14 (App Router) + TypeScript (strict) + Tailwind CSS + shadcn/ui + lucide-react
-- Prisma + SQLite (dev database; production target is PostgreSQL)
+- Prisma + PostgreSQL 16 (the only database — dev and production, run via Docker Compose)
 - Auth.js (NextAuth v5) with email + password credentials
 - Vitest for unit tests
 - pnpm as the package manager
 
 ## Run
 
+PostgreSQL is required; docker-compose.yml starts a dev instance:
+
 ```bash
+cp .env.example .env      # set POSTGRES_PASSWORD and AUTH_SECRET
+docker compose up -d db
 pnpm i
-pnpm db:migrate   # apply Prisma migrations (creates prisma/dev.db)
-pnpm db:seed      # optional: demo data (idempotent — safe to run repeatedly)
-pnpm dev          # http://localhost:3000
+pnpm db:migrate           # apply Prisma migrations
+pnpm db:seed              # optional: demo data (idempotent — safe to run repeatedly)
+pnpm dev                  # http://localhost:3000
 ```
+
+Note: the database switched from SQLite to PostgreSQL (PR #10); existing SQLite
+data is not carried over — migrations are recreated from scratch for the
+PostgreSQL dialect.
 
 ### Seed accounts
 
@@ -31,19 +39,31 @@ pnpm dev          # http://localhost:3000
 
 Copy `.env.example` to `.env`. Every variable is commented there; the short version:
 
-- `DATABASE_URL` — SQLite file URL for dev (`file:./dev.db`); a PostgreSQL URL in production.
+- `DATABASE_URL` — PostgreSQL URL (`postgresql://quickquote:<password>@localhost:5432/quickquote` in dev with the compose `db` service).
 - `AUTH_SECRET` — Auth.js secret; generate with `openssl rand -base64 32`.
+- `SITE_ADDRESS` — public address for the Caddy service (empty = plain HTTP `:80` for local runs; a domain like `quotes.example.com` enables automatic HTTPS).
 - `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` / `PAYPAL_WEBHOOK_ID` / `PAYPAL_ENV` / `PAYPAL_API_BASE` — PayPal one-time payment credentials. Without them the billing routes answer `503 BILLING_NOT_CONFIGURED` and the UI shows a friendly message.
 - `PAYPAL_MOCK` — set to `1` to enable the mock capture endpoint for dev/tests/smoke. **Never enable in production.**
-- `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` — outgoing email. Without `SMTP_HOST` the dev fallback prints every letter to the console with a `[DEV EMAIL]` marker; in production the registration route answers `503 EMAIL_NOT_CONFIGURED` (verification email is mandatory). Port 465 = implicit TLS, 587 = STARTTLS.
-- `TRUSTED_PROXY_COUNT` — how many reverse proxies in front of the app append the real client IP to `X-Forwarded-For`. Default `0`: the header is **never trusted** (it is client-writable) and the socket address is used instead. Behind nginx/Caddy/Traefik set `1`.
+- `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` — outgoing email. Without `SMTP_HOST` the dev fallback prints every letter to the console with a `[DEV EMAIL]` marker; in production the routes that **must** deliver email (registration verification, password reset) answer `503 EMAIL_NOT_CONFIGURED`. Port 465 = implicit TLS, 587 = STARTTLS.
+- `TRUSTED_PROXY_COUNT` — how many reverse proxies in front of the app append the real client IP to `X-Forwarded-For`. The compose stack ships Caddy as the one trusted proxy, so it defaults to `1`. Set `0` only if you detach Caddy and expose the app port directly (the header is then **never trusted** — it is client-writable — and rate-limit keys degrade to one shared bucket).
 
 ## Checks
+
+The two DB-backed suites (payment grant idempotency, hardening concurrency)
+run against a real PostgreSQL — CI provides one as a service container;
+locally use the compose `db` (the `quickquote_test` database is created by
+hand once):
+
+```bash
+docker compose up -d db
+docker compose exec db psql -U quickquote -c "CREATE DATABASE quickquote_test"  # once
+TEST_DATABASE_URL=postgresql://quickquote:<password>@localhost:5432/quickquote_test pnpm test
+```
 
 ```bash
 pnpm lint        # ESLint (next/core-web-vitals + prettier)
 pnpm typecheck   # tsc --noEmit, strict
-pnpm test        # Vitest
+pnpm test        # Vitest (unit suites; DB-backed suites need TEST_DATABASE_URL)
 pnpm build       # production build
 pnpm db:migrate  # apply Prisma migrations
 ```
@@ -77,15 +97,18 @@ pnpm db:migrate  # apply Prisma migrations
 - **Emails** are sent via SMTP (`src/lib/email/`, nodemailer) with en/ru HTML templates
   (inline CSS, no external images). Without `SMTP_HOST` the dev fallback logs each letter
   with a `[DEV EMAIL]` marker. Registration verification, password reset, and owner
-  notifications on client decisions (approve/reject) are delivered; owner notifications
-  apply to Pro plans only (the `viewNotifications` entitlement).
+  notifications on client decisions (approve/reject) are delivered; decision notifications
+  go to **every plan** — the delivery loop is the product, not an upsell.
 - **Rate limiting is persistent** (`src/lib/rate-limit.ts`, `RateLimitBucket` table):
-  fixed-window counters in the database, atomic conditional updates, working on SQLite
-  and PostgreSQL. Applied to login (5/min per IP+email), register (5/hour per IP),
-  forgot-password (3/hour per IP+email), the public quote page (30/min per IP+token),
-  and PDF export (10/hour per user). Exceeding a limit answers `429` with `Retry-After`.
+  fixed-window counters in the database, atomic conditional updates. Applied to login
+  (5/min per IP+email), register (5/hour per IP), forgot-password (3/hour per IP+email),
+  the public quote page (30/min per IP+token), public approve/reject (10/min per
+  IP+token — its own budget, separate from the page view), and PDF export (10/hour per
+  user). Exceeding a limit answers `429` with `Retry-After`.
 - **PDF rendering is guarded by a semaphore** (`src/lib/pdf-semaphore.ts`): at most 2
-  concurrent Chromium renders, queue timeout 30 s, then `503 PDF_BUSY`.
+  concurrent Chromium renders, queue timeout 30 s, then `503 PDF_BUSY`. In Docker the
+  route launches the system Chromium (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, set in the
+  Dockerfile) — Playwright's own downloaded browser is not shipped in the image.
 - **View counting filters bots**: user agents containing bot/crawler/link-preview markers
   (facebookexternalhit, Slack, Discord, Telegram, WhatsApp, etc.) never increment
   `viewCount` and write no `VIEWED` event.
@@ -104,15 +127,19 @@ Every response carries (next.config.mjs):
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` |
 | `X-Frame-Options` | `DENY` (plus `frame-ancestors 'none'` in CSP) |
 
-CSP: `default-src 'self'`, `script-src 'self' 'unsafe-inline'`, `style-src 'self'
+CSP: `default-src 'self'`, `script-src 'self' 'unsafe-inline'`,
+`script-src-elem 'self' 'unsafe-inline' + PayPal origins`, `style-src 'self`
 'unsafe-inline'`, `img-src 'self' data: blob:`, `frame-src`/`connect-src` limited to
 `self` + PayPal, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`.
 
-**Known compromise:** `script-src` keeps `'unsafe-inline'` because Next.js App Router
-injects inline bootstrap scripts into every page; dropping it would require middleware
-that rewrites every document response with nonces. The remaining policy still blocks
-remote script origins and all plugin/object content. Documented here and in
-next.config.mjs.
+**Known compromise:** `script-src` (and `script-src-elem`) keep `'unsafe-inline'`
+because Next.js App Router injects inline bootstrap scripts into every page; dropping
+it would require middleware that rewrites every document response with nonces. Note
+that `script-src-elem` needs `'unsafe-inline'` too — when the directive is present it
+*overrides* `script-src` for `<script>` elements, and without it the inline bootstrap
+scripts are blocked and pages break with CSP console errors (fixed in PR #10). The
+remaining policy still blocks remote script origins and all plugin/object content.
+Documented here and in next.config.mjs.
 
 ## Cookie behavior
 
@@ -124,18 +151,20 @@ behind TLS.
 
 ## Deployment
 
-The recommended production path is a **VPS + Docker Compose** (app + PostgreSQL 16):
-see `Dockerfile` and `docker-compose.yml` at the repo root.
+The shipped production shape is **VPS + Docker Compose**: Caddy (TLS-terminating
+reverse proxy, automatic HTTPS) → app → PostgreSQL 16. See `Caddyfile`,
+`Dockerfile`, and `docker-compose.yml` at the repo root.
 
 ```bash
-cp .env.example .env        # fill POSTGRES_PASSWORD, AUTH_SECRET, SMTP_*, PayPal
-docker compose up -d db
-docker compose run --rm app npx prisma migrate deploy
-docker compose up -d        # app on :3000
+cp .env.example .env        # fill POSTGRES_PASSWORD, AUTH_SECRET, SITE_ADDRESS, SMTP_*, PayPal
+docker compose up -d        # migrations run before the app starts; Caddy serves :80/:443
 ```
 
-Put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of the app and set
-`TRUSTED_PROXY_COUNT=1`. Uploaded logos live on the `uploads` Docker volume.
+Local (no domain): the stack answers on http://localhost (plain HTTP). Production:
+set `SITE_ADDRESS=quotes.example.com` and Caddy obtains certificates automatically.
+Uploaded logos live on the `uploads` Docker volume. Only Caddy is exposed to the
+internet; `TRUSTED_PROXY_COUNT` defaults to `1` for the Caddy hop, so rate-limit keys
+use the real client IP.
 
 ### Why not Vercel/serverless
 
@@ -144,41 +173,14 @@ not keep a persistent filesystem with a complete Chromium and its font/CA depend
 and a cold browser launch per request exceeds the function limits. The Docker image
 installs Chromium in the runtime stage; on a VPS this is a non-issue.
 
-### Switching to PostgreSQL
-
-The shipped schema/migrations target SQLite (the dev default). To run on PostgreSQL:
-
-1. In `prisma/schema.prisma` change `provider = "sqlite"` to `provider = "postgresql"`.
-2. Point `DATABASE_URL` at the Postgres URL (docker-compose sets this automatically):
-   `postgresql://user:password@host:5432/quickquote`.
-3. **Regenerate the migrations** — SQL dialects differ and SQLite migrations do not run
-   on Postgres:
-   ```bash
-   rm -rf prisma/migrations            # or archive the old folder
-   npx prisma migrate dev --name init  # against the empty Postgres database
-   ```
-4. Seed if wanted: `pnpm db:seed`.
-5. Run `pnpm test` — the application code is provider-agnostic: enum-like columns are
-   strings, amounts are integers, and no raw SQL in the codebase uses SQLite-specific
-   syntax (the only `$queryRaw` is `SELECT 1` in the health probe).
-
 ### Deploy checklist
 
 - Strong `AUTH_SECRET` (`openssl rand -base64 32`).
 - `PAYPAL_MOCK` unset/empty, real PayPal credentials, `PAYPAL_ENV=live`.
-- SMTP configured (`SMTP_HOST`, …) — otherwise registration cannot complete (503).
-- `TRUSTED_PROXY_COUNT` matching the proxy in front of the app.
-
-## Deployment notes
-
-- **Dev** runs on SQLite (`file:./dev.db`) — zero setup, no server. Production deploys via
-  Docker Compose (see "Deployment" above).
-- SQLite does not support Prisma enums or `Decimal`, so enum-like columns are strings with
-  documented allowed values (`prisma/schema.prisma`); moving to PostgreSQL can tighten these
-  into real enums without application-code changes.
-- Set a strong `AUTH_SECRET`, disable `PAYPAL_MOCK`, and supply real PayPal credentials
-  (`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `PAYPAL_ENV=live`).
-- The rate limiter is already persistent (database-backed), so multi-instance deployments
+- SMTP configured (`SMTP_HOST`, …) — otherwise registration and password reset cannot complete (503).
+- `SITE_ADDRESS` set to the public domain (automatic HTTPS), or unset for plain HTTP.
+- `TRUSTED_PROXY_COUNT=1` (the compose default) matching the Caddy hop.
+- The rate limiter is persistent (database-backed), so multi-instance deployments
   behind one database share the same counters.
 
 ## Route map (all functional)

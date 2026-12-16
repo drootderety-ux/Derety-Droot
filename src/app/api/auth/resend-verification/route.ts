@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/prisma";
-import { apiErrorResponse, readJsonBody } from "@/lib/api";
+import { ApiError, apiErrorResponse, readJsonBody } from "@/lib/api";
 import { parseBodyOr400 } from "@/lib/api-validation";
 import { forgotPasswordSchema } from "@/lib/validation";
 import { generateToken, hashToken } from "@/lib/tokens";
-import { sendEmail } from "@/lib/email/email";
+import { isProdEmailConfigured, sendEmail } from "@/lib/email/email";
 import { renderEmail } from "@/lib/email/templates";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { trustedForwardedIp } from "@/lib/client-ip";
@@ -32,6 +32,14 @@ export async function POST(req: Request) {
         { error: { code: "RATE_LIMITED", message: "Too many attempts. Please try again later." } },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
       );
+    }
+
+    if (!isProdEmailConfigured() && process.env.NODE_ENV === "production") {
+      // Same gate as registration/forgot-password: this endpoint must deliver
+      // email, and a silent console log would leave the user waiting for a
+      // letter that never comes. Checked before the account lookup so the
+      // status code cannot leak whether the address is registered.
+      throw new ApiError(503, "EMAIL_NOT_CONFIGURED", "Email delivery is not configured. Please try again later.");
     }
 
     const user = await prisma.user.findUnique({ where: { email } });
