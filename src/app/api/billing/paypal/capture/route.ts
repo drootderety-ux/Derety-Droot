@@ -3,6 +3,7 @@ import { ApiError, apiErrorResponse, readJsonBody, requireUserId } from "@/lib/a
 import { parseBodyOr400 } from "@/lib/api-validation";
 import { getPaypalConfig } from "@/lib/billing/config";
 import { completeProPurchase, recordAmountMismatch } from "@/lib/billing/grant";
+import { reconcilePendingRefunds } from "@/lib/billing/refund-queue";
 import { capturePaypalOrder } from "@/lib/billing/paypal";
 import { captureSchema, type PurchasablePlan } from "@/lib/billing/validation";
 import { parseCustomId } from "@/lib/billing/webhook-event";
@@ -136,6 +137,19 @@ export async function POST(req: Request) {
       frozenPromo,
       now,
     });
+
+    // Stage 15: this capture may have just created the payment row a
+    // previously queued refund event was waiting for — reconcile now.
+    // Never fails the capture: a reconciliation error leaves the queue
+    // pending for the next pass.
+    try {
+      const reconciled = await reconcilePendingRefunds();
+      if (reconciled.processed > 0) {
+        console.log(`paypal capture: reconciled ${reconciled.processed} pending refund event(s)`);
+      }
+    } catch (reconcileError) {
+      console.error("paypal capture: pending refund reconciliation failed", reconcileError);
+    }
 
     return Response.json({
       status: result.status,
