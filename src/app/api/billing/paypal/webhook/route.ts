@@ -143,7 +143,8 @@ export async function POST(req: Request) {
       return Response.json({ received: true, handled: true });
     }
 
-    // CAPTURE_REFUNDED
+    // CAPTURE_REFUNDED — the event's own amount drives the partial refund
+    // math (owner-confirmed: cumulative totals, delta subtraction).
     if (!mapped.orderId) {
       console.error("paypal webhook: refund without order id", mapped.eventId);
       return Response.json({ received: true, handled: false });
@@ -151,8 +152,14 @@ export async function POST(req: Request) {
     await processRefundEvent({
       providerOrderId: mapped.orderId,
       providerEventId: mapped.eventId,
+      // 0 means the payload carried no amount: fall back to the full
+      // payment amount (a whole refund) inside processRefundEvent.
+      amountCents: mapped.amountCents || undefined,
       now: new Date(),
     });
+    // NOT_REFUNDABLE (a refund event against a manual grant) is mapped like
+    // ALREADY_PROCESSED: answer 2xx/handled so PayPal stops retrying — the
+    // anomaly is already recorded in payment.meta/audit by the processor.
     return Response.json({ received: true, handled: true });
   } catch (error) {
     return apiErrorResponse(error);

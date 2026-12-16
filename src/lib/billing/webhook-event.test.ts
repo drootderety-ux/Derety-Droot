@@ -20,6 +20,7 @@ const REFUNDED_EVENT = {
     id: "REFUND-1",
     status: "COMPLETED",
     supplementary_data: { related_ids: { order_id: "ORDER-1" } },
+    amount: { value: "30.00" },
   },
 };
 
@@ -100,7 +101,24 @@ describe("mapPaypalEvent", () => {
       eventId: "WH-2",
       refundId: "REFUND-1",
       orderId: "ORDER-1",
+      amountCents: 3000,
     });
+  });
+
+  it("maps a refund event without an amount to 0 cents (full-refund fallback)", () => {
+    const noAmount = {
+      id: "WH-2B",
+      event_type: "PAYMENT.CAPTURE.REFUNDED",
+      resource: {
+        id: "REFUND-2",
+        supplementary_data: { related_ids: { order_id: "ORDER-1" } },
+      },
+    };
+    const mapped = mapPaypalEvent(noAmount);
+    expect(mapped.kind).toBe("CAPTURE_REFUNDED");
+    if (mapped.kind === "CAPTURE_REFUNDED") {
+      expect(mapped.amountCents).toBe(0);
+    }
   });
 
   it("ignores unrelated event types", () => {
