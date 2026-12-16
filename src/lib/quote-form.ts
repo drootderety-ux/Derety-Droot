@@ -57,12 +57,63 @@ export function parseQuantity(value: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
-/** Parses a dollar amount into minor units (cents), rounded to the cent; null when invalid. */
+/**
+ * Parses a dollar amount into minor units (cents), rounded to the cent;
+ * null when invalid.
+ *
+ * Both US and European input formats are accepted, unambiguously:
+ * - US: "1250", "1250.5", "1,250.00" — comma is a thousands separator.
+ * - European: "12,50", "1250,5", "1.250,50" — comma is the decimal mark.
+ *
+ * Disambiguation: when both separators appear, the LAST one is the decimal
+ * mark ("1,250.00", "1.250,50"). With a single separator type, a final
+ * group of 1–2 digits reads as the decimal mark ("12,50" → 12.50) and a
+ * final group of exactly 3 digits as thousands grouping ("1,250" → 1250,
+ * "1.250.000" → 1250000). Anything else — "12,5,0", "1,2500", ",50" — is
+ * invalid and returns null. Invalid input must surface as a validation
+ * error that blocks save/send, never silently become zero.
+ */
 export function parseDollarsToMinorUnits(value: string): number | null {
-  const trimmed = value.trim().replace(/[$,\s]/g, "").replace(",", ".");
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : null;
+  const trimmed = value.trim().replace(/[$\s]/g, "");
+  if (trimmed === "") return null;
+
+  const groups = trimmed.split(/[.,]/);
+  if (groups.length === 1) {
+    // No separators: any-length integer ("1250", "0").
+    if (!/^\d+$/.test(groups[0])) return null;
+  } else {
+    // With separators every group is 1-3 digits; grouping rules below.
+    if (groups.some((group) => !/^\d{1,3}$/.test(group))) return null;
+  }
+  const last = groups[groups.length - 1];
+  if (!last) return null;
+
+  let integerDigits: string;
+  let fractionDigits: string;
+  if (groups.length === 1) {
+    integerDigits = groups[0];
+    fractionDigits = "";
+  } else if (last.length <= 2) {
+    // Last separator is the decimal mark; the integer part may carry the
+    // opposite separator as thousands grouping ("1,250.00", "1.250,50").
+    const decimalSeparator = trimmed[trimmed.length - last.length - 1];
+    const groupingSeparator = decimalSeparator === "," ? "." : ",";
+    const integerPart = trimmed.slice(0, trimmed.length - last.length - 1);
+    if (!new RegExp(`^\\d{1,3}(?:\\${groupingSeparator}\\d{3})*$`).test(integerPart)) return null;
+    integerDigits = integerPart.replaceAll(groupingSeparator, "");
+    fractionDigits = last;
+  } else if (last.length === 3) {
+    // Final group of exactly 3 digits reads as thousands grouping ("1,250").
+    if (!groups.slice(1).every((group) => group.length === 3)) return null;
+    integerDigits = groups.join("");
+    fractionDigits = "";
+  } else {
+    return null;
+  }
+
+  const dollars = Number(`${integerDigits}.${fractionDigits || "0"}`);
+  if (!Number.isFinite(dollars) || dollars < 0) return null;
+  return Math.round(dollars * 100);
 }
 
 /** Parses a percent value (0-100); null when invalid. */

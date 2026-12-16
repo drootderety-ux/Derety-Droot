@@ -16,6 +16,7 @@ export const ru = {
     retry: "Попробовать снова",
     close: "Закрыть",
     confirmDelete: "Удалить? Это действие нельзя отменить из списка.",
+    ok: "ОК",
   },
 
   clients: {
@@ -360,6 +361,8 @@ export const ru = {
     savingState: "Сохранение…",
     unsavedState: "Есть несохранённые изменения",
     saveFailedState: "Не удалось сохранить — изменения сохранены, повторим автоматически",
+    lastSavedAt: (time: string) => `(в ${time})`,
+    draftRecovered: "Восстановлен несохранённый черновик из предыдущего сеанса.",
     needItemHint: "Добавьте хотя бы одну позицию с названием и количеством больше 0, чтобы сохранить.",
     limitReachedTitle: "Достигнут лимит Free-тарифа",
     limitReachedBody:

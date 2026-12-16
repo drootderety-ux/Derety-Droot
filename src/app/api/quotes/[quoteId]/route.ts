@@ -43,9 +43,40 @@ export async function PATCH(req: Request, { params }: RouteContext) {
     }
 
     const input = parseBodyOr400(await readJsonBody(req), quoteUpdateSchema);
-    if (input.clientId) {
-      await requireOwnedClient(userId, input.clientId);
-    }
+    // The client is fetched in the same transaction that writes the snapshots
+    // (bug 3.1): PATCH updates clientId, so the immutable copies must be
+    // rewritten from the NEW client — stale details from the previous client
+    // would render on the document and leak to whoever opens the public link.
+    const newClient = input.clientId ? await requireOwnedClient(userId, input.clientId) : null;
+    const profile = await prisma.companyProfile.findUnique({ where: { userId } });
+
+    const clientSnapshot: Record<string, string | null> = newClient
+      ? {
+          name: newClient.name,
+          contactPerson: newClient.contactPerson,
+          email: newClient.email,
+          phone: newClient.phone,
+          address: newClient.address,
+          taxId: newClient.taxId,
+        }
+      : { name: "" };
+    const companySnapshot: Record<string, string | null> = profile
+      ? {
+          companyName: profile.companyName,
+          legalName: profile.legalName,
+          taxId: profile.taxId,
+          licenseNumber: profile.licenseNumber,
+          regNumber: profile.regNumber,
+          address: profile.address,
+          phone: profile.phone,
+          email: profile.email,
+          website: profile.website,
+          bankName: profile.bankName,
+          bankAccount: profile.bankAccount,
+          bankBic: profile.bankBic,
+          corrAccount: profile.corrAccount,
+        }
+      : { companyName: "" };
 
     // Server always recalculates from the items — client totals are never trusted.
     const totals = calculateQuote({
@@ -70,6 +101,11 @@ export async function PATCH(req: Request, { params }: RouteContext) {
           type: input.type,
           title: input.title,
           clientId: input.clientId,
+          // Snapshots always mirror the current client selection: rewritten
+          // from the new client on change, cleared to the empty shape when
+          // the client is removed from the draft.
+          clientSnapshot: clientSnapshot as Prisma.InputJsonValue,
+          companySnapshot: companySnapshot as Prisma.InputJsonValue,
           issueDate,
           validUntil: input.validUntil ? new Date(`${input.validUntil}T00:00:00Z`) : null,
           taxMode: input.taxMode,

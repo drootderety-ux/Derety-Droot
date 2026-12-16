@@ -17,6 +17,7 @@ export const en = {
     retry: "Try again",
     close: "Close",
     confirmDelete: "Are you sure? This cannot be undone from the list.",
+    ok: "OK",
   },
 
   clients: {
@@ -367,6 +368,8 @@ export const en = {
     savingState: "Saving…",
     unsavedState: "Unsaved changes",
     saveFailedState: "Save failed — changes kept, we will retry automatically",
+    lastSavedAt: (time: string) => `(at ${time})`,
+    draftRecovered: "An unsaved draft from a previous session was restored.",
     needItemHint: "Add at least one item with a name and a quantity greater than 0 to save.",
     limitReachedTitle: "Free plan limit reached",
     limitReachedBody: "You have used all documents available on the Free plan this month. Upgrade to Pro to create unlimited documents.",
