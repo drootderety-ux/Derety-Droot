@@ -22,7 +22,12 @@ export async function POST(req: Request) {
 
   const passwordHash = await hash(password, 12);
   await prisma.$transaction([
-    prisma.user.update({ where: { id: authToken.userId }, data: { passwordHash } }),
+    prisma.user.update({
+      where: { id: authToken.userId },
+      // Owner review round 3: a reset password revokes all sessions issued
+      // so far — same rule as an in-app password change.
+      data: { passwordHash, sessionInvalidatedAt: new Date() },
+    }),
     prisma.authToken.update({ where: { id: authToken.id }, data: { usedAt: new Date() } }),
   ]);
 

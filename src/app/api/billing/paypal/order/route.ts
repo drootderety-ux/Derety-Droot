@@ -3,6 +3,7 @@ import { ApiError, apiErrorResponse, readJsonBody, requireUserId } from "@/lib/a
 import { parseBodyOr400 } from "@/lib/api-validation";
 import { getPaypalConfig } from "@/lib/billing/config";
 import { createPaypalOrder } from "@/lib/billing/paypal";
+import { saveOrderIntent } from "@/lib/billing/intent";
 import { pricePurchase, resolvePromoOr400 } from "@/lib/billing/purchase-pricing";
 import { purchaseStartSchema } from "@/lib/billing/validation";
 import { randomUUID } from "crypto";
@@ -31,6 +32,23 @@ export async function POST(req: Request) {
       amountCents: priced.amountCents,
       customId: JSON.stringify({ userId, plan: input.plan, promoCode: input.promoCode }),
       requestId: `${userId}-${randomUUID()}`,
+    });
+
+    // Owner review round 3 (price freeze): the promo was validated ONCE
+    // (resolvePromoOr400 above) — the expected amount/currency/period are
+    // frozen here and capture/webhook compare against this record. A code
+    // that expires or exhausts after this point never changes the agreed
+    // terms: the client pays the agreed price and gets Pro.
+    await saveOrderIntent({
+      provider: "paypal",
+      providerOrderId: order.orderId,
+      userId,
+      plan: input.plan,
+      promoCode: input.promoCode,
+      expectedAmountCents: priced.amountCents,
+      expectedCurrency: plan.currency,
+      basePeriodDays: plan.periodDays,
+      promoExtraDays: priced.periodDays - plan.periodDays,
     });
 
     return Response.json({

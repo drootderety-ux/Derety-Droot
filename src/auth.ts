@@ -1,9 +1,18 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { compare } from "bcryptjs";
-import { prisma } from "@/lib/prisma";
+import { CredentialsSignin } from "next-auth";
+import { verifyCredentials } from "@/lib/auth-credentials";
 import { clearLoginFailures, loginFailuresExceeded, recordLoginFailure } from "@/lib/rate-limit";
 import { trustedForwardedIp } from "@/lib/client-ip";
+
+/**
+ * Surfaced to the login page as result.code — only ever thrown when the
+ * submitted password was CORRECT, so it reveals nothing to anyone who could
+ * not already pass the password check (see verifyCredentials).
+ */
+class VerifyEmailPendingError extends CredentialsSignin {
+  code = "VERIFY_EMAIL_PENDING";
+}
 
 function clientIp(req: Request | undefined): string {
   // TRUSTED_PROXY_COUNT-aware: with 0 trusted proxies the XFF chain is never
@@ -36,21 +45,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const key = `${clientIp(req)}:${email}`;
         if (await loginFailuresExceeded(key)) return null;
 
-        const user = await prisma.user.findUnique({ where: { email } });
-        // Same bcrypt work on a missing user to avoid leaking existence via timing.
-        const passwordMatches = user
-          ? await compare(password, user.passwordHash)
-          : compare(password, "$2a$12$C6UzMDM.H6dfI/f/IKcEeO7ZDZQj1Vp1p2b3c4d5e6f7g8h9i0jK");
-
-        // Deactivated accounts authenticate like wrong credentials (Change #1:
-        // admin can switch users off) — no signal that the account exists.
-        if (!user || !user.isActive || !passwordMatches) {
+        // Owner review round 3: an unconfirmed email cannot sign in — and a
+        // deactivated account stays a generic INVALID (see verifyCredentials
+        // for the enumeration policy).
+        const result = await verifyCredentials(email, password);
+        if (result.status === "VERIFY_EMAIL_PENDING") {
+          throw new VerifyEmailPendingError();
+        }
+        if (result.status === "INVALID") {
           recordLoginFailure(key);
           return null;
         }
 
         clearLoginFailures(key);
-        return { id: user.id, email: user.email, isAdmin: user.isAdmin };
+        return { id: result.userId, email: result.email, isAdmin: result.isAdmin };
       },
     }),
   ],
@@ -65,6 +73,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     session({ session, token }) {
       if (token.id) session.user.id = token.id as string;
       session.user.isAdmin = token.isAdmin === true;
+      // Owner review round 3: expose the token's iat so every API request
+      // can detect sessions invalidated after issuance (session-check.ts).
+      if (typeof token.iat === "number") session.user.sessionIat = token.iat;
       return session;
     },
   },

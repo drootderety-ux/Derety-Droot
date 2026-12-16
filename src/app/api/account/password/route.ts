@@ -5,8 +5,11 @@ import { parseBodyOr400 } from "@/lib/api-validation";
 import { changePasswordSchema } from "@/lib/validation";
 
 /**
- * Change password (Этап 7): verify the current password, then rehash. Existing
- * sessions stay valid (Auth.js JWT) — the spec does not require forced logout.
+ * Change password: verify the current password, then rehash. Owner review
+ * round 3: the password change also invalidates every session issued so far
+ * (User.sessionInvalidatedAt vs token.iat, checked on every API request) —
+ * the current session included, so the user signs in again with the new
+ * password.
  */
 export async function POST(req: Request) {
   try {
@@ -22,7 +25,10 @@ export async function POST(req: Request) {
     }
 
     const passwordHash = await hash(newPassword, 12);
-    await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    await prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash, sessionInvalidatedAt: new Date() },
+    });
 
     return Response.json({ ok: true });
   } catch (error) {

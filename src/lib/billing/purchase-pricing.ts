@@ -27,6 +27,18 @@ export async function resolvePromoOr400(code: string | null, now: Date): Promise
 }
 
 /**
+ * Fallback revalidation for orders WITHOUT a frozen PaymentIntent (legacy
+ * orders and non-PayPal flows): the promo is read fresh and applied only if
+ * still valid at grant time. Frozen orders never go through this — see
+ * src/lib/billing/intent.ts.
+ */
+export async function revalidatePromo(code: string | null, now: Date): Promise<PromoData | null> {
+  if (!code) return null;
+  const found = await prisma.promoCode.findUnique({ where: { code } });
+  return found && isPromoType(found.type) && !checkPromo(found as PromoData, now) ? (found as PromoData) : null;
+}
+
+/**
  * Price a purchase: amounts and periods come only from PRICING, the promo
  * only adjusts them (Change #1: prices never hardcoded elsewhere).
  */

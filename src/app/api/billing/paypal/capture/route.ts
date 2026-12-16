@@ -6,9 +6,49 @@ import { completeProPurchase, recordAmountMismatch } from "@/lib/billing/grant";
 import { capturePaypalOrder } from "@/lib/billing/paypal";
 import { captureSchema, type PurchasablePlan } from "@/lib/billing/validation";
 import { parseCustomId } from "@/lib/billing/webhook-event";
-import { checkCapturedAmount } from "@/lib/billing/purchase-pricing";
-import { prisma } from "@/lib/prisma";
-import { checkPromo, isPromoType, type PromoData } from "@/lib/billing/promo";
+import { frozenPromoFromIntent, getOrderIntent, matchFrozenAmount } from "@/lib/billing/intent";
+import type { FrozenPromo } from "@/lib/billing/grant";
+import type { PromoData } from "@/lib/billing/promo";
+import type { AmountMatch } from "@/lib/billing/purchase-pricing";
+import { checkCapturedAmount, revalidatePromo } from "@/lib/billing/purchase-pricing";
+
+/**
+ * Owner review round 3 (price freeze): validate the captured amount against
+ * the order's FROZEN expectation when a PaymentIntent exists (the promo was
+ * validated once at order creation and never re-checked). Orders without an
+ * intent — legacy rows created before this change, or grants that bypass the
+ * PayPal order flow — fall back to revalidating the promo from the DB and
+ * recomputing the expected price (same PAYMENT_AMOUNT_MISMATCH as before).
+ * This fallback is deliberate: such orders have no frozen terms to honor.
+ */
+async function resolveAmountMatch(options: {
+  providerOrderId: string;
+  userId: string;
+  plan: "PRO_MONTHLY" | "PRO_ANNUAL";
+  promoCode: string | null;
+  captured: { amountCents: number; currency: string };
+  now: Date;
+}): Promise<{ match: AmountMatch; frozenPromo: FrozenPromo | null; basePeriodDays: number }> {
+  const plan = PRICING[options.plan];
+  const intent = await getOrderIntent(options.providerOrderId);
+  if (intent) {
+    // Belt-and-suspenders: the intent and custom_id must agree on the owner.
+    if (intent.userId !== options.userId) {
+      throw new ApiError(403, "ORDER_MISMATCH", "This order belongs to a different account.");
+    }
+    return {
+      match: matchFrozenAmount(intent, options.captured),
+      frozenPromo: frozenPromoFromIntent(intent),
+      basePeriodDays: intent.basePeriodDays,
+    };
+  }
+  const promo: PromoData | null = await revalidatePromo(options.promoCode, options.now);
+  return {
+    match: checkCapturedAmount(options.plan, promo, options.captured),
+    frozenPromo: null,
+    basePeriodDays: plan.periodDays,
+  };
+}
 
 /** custom_id is attacker-independent (server-written), but validate the plan anyway. */
 function isPurchasablePlan(plan: string | null): plan is PurchasablePlan {
@@ -46,19 +86,22 @@ export async function POST(req: Request) {
     }
 
     // Owner review item 10: the captured amount and currency must match the
-    // expected price (plan price minus promo). A mismatch records a MISMATCH
-    // payment + audit row and NEVER grants Pro.
+    // expected price — from the FROZEN intent when one exists (promo validated
+    // once at creation), or recomputed from a revalidated promo otherwise.
+    // A mismatch records a MISMATCH payment + audit row and NEVER grants Pro.
     const now = new Date();
     const plan = PRICING[custom.plan];
-
-    let promo: PromoData | null = null;
-    if (custom.promoCode) {
-      const found = await prisma.promoCode.findUnique({ where: { code: custom.promoCode } });
-      promo = found && isPromoType(found.type) && !checkPromo(found as PromoData, now) ? (found as PromoData) : null;
-    }
-    const match = checkCapturedAmount(custom.plan, promo, {
+    const capturedAmount = {
       amountCents: captured.amountCents,
       currency: captured.currency || "USD",
+    };
+    const { match, frozenPromo, basePeriodDays } = await resolveAmountMatch({
+      providerOrderId: captured.orderId,
+      userId,
+      plan: custom.plan,
+      promoCode: custom.promoCode,
+      captured: capturedAmount,
+      now,
     });
     if (!match.ok) {
       await recordAmountMismatch({
@@ -88,8 +131,9 @@ export async function POST(req: Request) {
       providerEventId: captured.captureId || null,
       amountCents: captured.amountCents,
       currency: plan.currency,
-      basePeriodDays: plan.periodDays,
+      basePeriodDays,
       promoCode: custom.promoCode,
+      frozenPromo,
       now,
     });
 

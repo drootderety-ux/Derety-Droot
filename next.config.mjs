@@ -42,6 +42,9 @@ const SECURITY_HEADERS = [
 const nextConfig = {
   reactStrictMode: true,
   experimental: {
+    // src/instrumentation.ts — fail-fast check that APP_URL is set in
+    // production (owner review round 3).
+    instrumentationHook: true,
     // Playwright launches a real browser from the PDF route; it must stay a
     // runtime require, not be bundled by the Next server compiler.
     serverComponentsExternalPackages: ["playwright"],

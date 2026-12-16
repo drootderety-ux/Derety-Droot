@@ -41,6 +41,7 @@ Copy `.env.example` to `.env`. Every variable is commented there; the short vers
 
 - `DATABASE_URL` — PostgreSQL URL (`postgresql://quickquote:<password>@localhost:5432/quickquote` in dev with the compose `db` service).
 - `AUTH_SECRET` — Auth.js secret; generate with `openssl rand -base64 32`.
+- `APP_URL` — the public site origin used for **all** absolute links: public share links, the PDF render target, and email links. **Required in production** — the app refuses to start without it, and in production the request `Host` header is never trusted (a forged `Host` behind a misconfigured proxy would otherwise point PDF renders and email links at an attacker's origin). Set it to the same address Caddy serves (see `SITE_ADDRESS`); dev may leave it unset (header fallback for local runs).
 - `SITE_ADDRESS` — public address for the Caddy service (empty = plain HTTP `:80` for local runs; a domain like `quotes.example.com` enables automatic HTTPS).
 - `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` / `PAYPAL_WEBHOOK_ID` / `PAYPAL_ENV` / `PAYPAL_API_BASE` — PayPal one-time payment credentials. Without them the billing routes answer `503 BILLING_NOT_CONFIGURED` and the UI shows a friendly message.
 - `PAYPAL_MOCK` — set to `1` to enable the mock capture endpoint for dev/tests/smoke. **Never enable in production.**
@@ -156,12 +157,15 @@ reverse proxy, automatic HTTPS) → app → PostgreSQL 16. See `Caddyfile`,
 `Dockerfile`, and `docker-compose.yml` at the repo root.
 
 ```bash
-cp .env.example .env        # fill POSTGRES_PASSWORD, AUTH_SECRET, SITE_ADDRESS, SMTP_*, PayPal
+cp .env.example .env        # fill POSTGRES_PASSWORD, AUTH_SECRET, APP_URL, SITE_ADDRESS, SMTP_*, PayPal
 docker compose up -d        # migrations run before the app starts; Caddy serves :80/:443
 ```
 
 Local (no domain): the stack answers on http://localhost (plain HTTP). Production:
 set `SITE_ADDRESS=quotes.example.com` and Caddy obtains certificates automatically.
+Also set `APP_URL=https://quotes.example.com` — **mandatory in production**: the
+app fails fast at startup (and on every request) if it is missing, because links
+and PDF renders must never be built from request headers.
 Uploaded logos live on the `uploads` Docker volume. Only Caddy is exposed to the
 internet; `TRUSTED_PROXY_COUNT` defaults to `1` for the Caddy hop, so rate-limit keys
 use the real client IP.
@@ -176,6 +180,7 @@ installs Chromium in the runtime stage; on a VPS this is a non-issue.
 ### Deploy checklist
 
 - Strong `AUTH_SECRET` (`openssl rand -base64 32`).
+- `APP_URL` set to the public origin (e.g. `https://quotes.example.com`, matching `SITE_ADDRESS`) — **required**, the app refuses to start without it.
 - `PAYPAL_MOCK` unset/empty, real PayPal credentials, `PAYPAL_ENV=live`.
 - SMTP configured (`SMTP_HOST`, …) — otherwise registration and password reset cannot complete (503).
 - `SITE_ADDRESS` set to the public domain (automatic HTTPS), or unset for plain HTTP.
