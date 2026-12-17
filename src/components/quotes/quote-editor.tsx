@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus, RefreshCw, Download } from "lucide-react";
@@ -13,6 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError } from "@/lib/api-client";
 import { downloadQuotePdf } from "@/lib/pdf-download";
 import { useLocale } from "@/components/locale-provider";
+import { initialAutosaveState, transitionAutosave as autosaveReducer, type AutosaveEvent, type AutosavePhase } from "@/lib/autosave";
+import { clearLocalDraft, loadLocalDraft, saveDraftLocally } from "@/lib/quote-draft-backup";
 import { calculateQuote, type QuoteTotals, type TaxMode } from "@/lib/quote-calc";
 import {
   addDaysIso,
@@ -36,7 +38,7 @@ import { ShareQuoteButton } from "./share-quote-button";
 const MAX_ITEMS = 100;
 const AUTOSAVE_DEBOUNCE_MS = 2000;
 
-type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
+type SaveState = AutosavePhase;
 
 interface EditorProfileView {
   companyName: string;
@@ -172,18 +174,33 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
   const [doc, setDoc] = useState<EditorDocumentState | null>(null);
   const [savedQuoteId, setSavedQuoteId] = useState<string | null>(quoteId ?? null);
   const [savedNumber, setSavedNumber] = useState<string | null>(null);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
   const [limitReached, setLimitReached] = useState(false);
-  // Server-known status of the loaded document (QQ-006): the dialog and the
-  // actions read this instead of guessing from local save state.
-  const [docStatus, setDocStatus] = useState<string>("DRAFT");
-  const [publishingPdf, setPublishingPdf] = useState(false);
+  // Autosave is a small state machine (bug 3.3): a change landing while a
+  // save is in flight re-queues the save on settle instead of showing "saved".
+  const [autosave, dispatchAutosave] = useReducer(autosaveReducer, initialAutosaveState);
+  const autosaveRef = useRef(autosave);
+  autosaveRef.current = autosave;
+  const saveState = autosave.phase;
   const docRef = useRef(doc);
   docRef.current = doc;
-  // Mirrors saveState for async callers (QQ-004): state updates are not
-  // visible inside the same await chain, the ref is.
-  const saveStateRef = useRef<SaveState>("idle");
-  saveStateRef.current = saveState;
+  /** A failed save left a local backup; the editor restored it this load. */
+  const [draftRecovered, setDraftRecovered] = useState(false);
+
+  /**
+   * Initial doc load (bug 3.3): if a previous session crashed or a save
+   * failed and left a local backup for this document, restore it over the
+   * server copy — it is newer than what the server accepted.
+   */
+  function applyDocWithRecovery(serverState: EditorDocumentState, draftKey: string | null) {
+    const backup = loadLocalDraft<EditorDocumentState>(draftKey);
+    if (backup) {
+      setDoc(backup.doc);
+      setDraftRecovered(true);
+      dispatchAutosave({ type: "change" });
+    } else {
+      setDoc(serverState);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -246,10 +263,13 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
             };
           }>(`/api/quotes/${quoteId}`);
           if (cancelled) return;
-          setDoc(editorStateFromQuote({ ...quoteData.quote, clientName: quoteData.quote.clientSnapshot?.name ?? null }, today));
-          setDocStatus(quoteData.quote.status);
+          const serverState = editorStateFromQuote(
+            { ...quoteData.quote, clientName: quoteData.quote.clientSnapshot?.name ?? null },
+            today
+          );
+          applyDocWithRecovery(serverState, quoteId);
         } else {
-          setDoc(editorStateFromProfile(view, today));
+          applyDocWithRecovery(editorStateFromProfile(view, today), null);
         }
       } catch (error) {
         if (!cancelled) {
@@ -267,10 +287,9 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
 
   const patchDoc = useCallback((patch: Partial<EditorDocumentState>) => {
     setDoc((prev) => (prev ? { ...prev, ...patch } : prev));
-    setSaveState((prev) => (prev === "saving" ? prev : "dirty"));
     setLimitReached(false);
+    dispatchAutosave({ type: "change" });
   }, []);
-
   const totals: QuoteTotals = useMemo(() => {
     if (!doc) return { lineItems: [], subtotal: 0, discountTotal: 0, taxTotal: 0, total: 0, taxBreakdown: [] };
     const { items } = toCalcInput(doc);
@@ -295,13 +314,16 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
     );
   }, [doc]);
 
-  // --- Autosave (FR-13): 2s after the last change, retry on error, guard on exit ---
+  // --- Autosave (FR-13, bug 3.3): 2s after the last change, retry on error,
+  // guard on exit. A change that lands while a request is in flight flips
+  // dirtyDuringFlight, so the machine re-enters "dirty" when the request
+  // settles and the debounce effect schedules the follow-up save. ---
   const save = useCallback(async () => {
     const current = docRef.current;
     if (!current) return;
     const payload = buildPayload(current);
     if (!payload) return; // validation hint is shown next to the button
-    setSaveState("saving");
+    dispatchAutosave({ type: "save-start" });
     try {
       if (savedQuoteId) {
         await api.patch(`/api/quotes/${savedQuoteId}`, payload);
@@ -314,14 +336,19 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
           window.history.replaceState(null, "", `/quotes/${created.quote.id}/edit`);
         }
       }
-      setSaveState("saved");
+      // The server copy is now authoritative — the local backup can go.
+      clearLocalDraft(savedQuoteId);
+      dispatchAutosave({ type: "save-success", at: Date.now() });
     } catch (error) {
       if (error instanceof ApiClientError && error.isPlanLimit) {
         setLimitReached(true);
-        setSaveState("idle");
+        dispatchAutosave({ type: "reset" });
         return;
       }
-      setSaveState("error");
+      // Keep a local copy of the unsaved draft so the user can recover it
+      // (bug 3.3) even if the tab dies before the retry succeeds.
+      saveDraftLocally(savedQuoteId, current);
+      dispatchAutosave({ type: "save-failed" });
     }
   }, [mode, savedQuoteId]);
 
@@ -481,6 +508,8 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
           {savedNumber ? <p className="text-sm text-muted-foreground">#{savedNumber}</p> : null}
         </div>
         <div className="flex items-center gap-3">
+          <SaveStatusIndicator state={saveState} lastSavedAt={autosave.lastSavedAt} />
+          {savedQuoteId ? <ShareQuoteButton quoteId={savedQuoteId} /> : null}
           <SaveStatusIndicator state={saveState} />
           {savedQuoteId ? (
             <ShareQuoteButton
@@ -505,6 +534,23 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
         </div>
       </div>
       {!canSave ? <p className="text-sm text-amber-600">{t.quotes.needItemHint}</p> : null}
+      {draftRecovered ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <span>{t.quotes.draftRecovered}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8"
+            onClick={() => {
+              // The user accepts the recovered copy — it becomes the doc and
+              // autosaves from here; the backup is cleared once it reaches the server.
+              setDraftRecovered(false);
+            }}
+          >
+            {t.common.ok}
+          </Button>
+        </div>
+      ) : null}
 
       {/* Mobile editor/preview switch (ТЗ §6.4) */}
       <MobilePreviewTabs
@@ -528,7 +574,7 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
   );
 }
 
-function SaveStatusIndicator({ state }: { state: SaveState }) {
+function SaveStatusIndicator({ state, lastSavedAt }: { state: SaveState; lastSavedAt: number | null }) {
   const { t } = useLocale();
   const label =
     state === "saving"
@@ -548,6 +594,9 @@ function SaveStatusIndicator({ state }: { state: SaveState }) {
       aria-live="polite"
     >
       {label}
+      {state === "saved" && lastSavedAt ? (
+        <span className="ml-1">{t.quotes.lastSavedAt(new Date(lastSavedAt).toLocaleTimeString())}</span>
+      ) : null}
     </span>
   );
 }
