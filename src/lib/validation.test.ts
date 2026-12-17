@@ -4,6 +4,8 @@ import {
   clientCreateSchema,
   companyProfileUpdateSchema,
   dollarToMinorUnits,
+  quoteCreateSchema,
+  quoteItemSchema,
 } from "@/lib/validation";
 
 describe("clientCreateSchema", () => {
@@ -91,6 +93,113 @@ describe("companyProfileUpdateSchema", () => {
 
   it("requires a company name", () => {
     const result = companyProfileUpdateSchema.safeParse({ companyName: "" });
+    expect(result.success).toBe(false);
+  });
+});
+
+
+describe("quoteCreateSchema — percent scale (QQ-005)", () => {
+  const base = {
+    issueDate: "2026-01-15",
+    discountValue: 0,
+    items: [
+      {
+        name: "Framing",
+        quantity: 1,
+        unitPrice: 1000,
+        discountPercent: 0,
+        taxRate: null,
+        isSection: false,
+      },
+    ],
+  };
+
+  it("accepts an 8.875% document tax rate", () => {
+    const result = quoteCreateSchema.safeParse({ ...base, taxMode: "EXCLUSIVE", taxRate: 8.875 });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.taxRate).toBe(8.875);
+  });
+
+  it("accepts an 8.875% per-line tax rate and a 12.5% line discount", () => {
+    const result = quoteCreateSchema.safeParse({
+      ...base,
+      items: [{ ...base.items[0], taxRate: 8.875, discountPercent: 12.5 }],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects a tax rate with more than 4 decimal places", () => {
+    const result = quoteCreateSchema.safeParse({ ...base, taxRate: 8.87555 });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a line discount with more than 4 decimal places", () => {
+    const result = quoteCreateSchema.safeParse({
+      ...base,
+      items: [{ ...base.items[0], discountPercent: 12.34567 }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a percent document discount with more than 4 decimal places", () => {
+    const result = quoteCreateSchema.safeParse({
+      ...base,
+      discountType: "PERCENT",
+      discountValue: 12.345678,
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts an integer-cent FIXED discount (scale check passes)", () => {
+    const result = quoteCreateSchema.safeParse({
+      ...base,
+      discountType: "FIXED",
+      discountValue: 2500,
+    });
+    expect(result.success).toBe(true);
+  });
+});
+
+describe("quoteItemSchema — line amount range (QQ-005)", () => {
+  const base = { name: "Roof", quantity: 1, unitPrice: 1000, discountPercent: 0, taxRate: null, isSection: false };
+
+  it("rejects a line whose gross amount exceeds the 32-bit Int column", () => {
+    const result = quoteItemSchema.safeParse({ ...base, quantity: 100_000, unitPrice: 1_000_000_000 });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const messages = result.error.issues.map((issue) => issue.message).join(" ");
+      expect(messages).toMatch(/Line amount is too large/);
+    }
+  });
+
+  it("accepts a large but storable line ($2,000,000)", () => {
+    const result = quoteItemSchema.safeParse({ ...base, quantity: 2000, unitPrice: 1_000_000 });
+    expect(result.success).toBe(true);
+  });
+});
+
+describe("catalogItemCreateSchema — percent scale (QQ-005)", () => {
+  it("accepts an 8.875% tax rate", () => {
+    const result = catalogItemCreateSchema.safeParse({ name: "X", unitPrice: 100, taxRate: 8.875 });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.taxRate).toBe(8.875);
+  });
+
+  it("rejects a tax rate with more than 4 decimal places", () => {
+    const result = catalogItemCreateSchema.safeParse({ name: "X", unitPrice: 100, taxRate: 8.87555 });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("companyProfileUpdateSchema — percent scale (QQ-005)", () => {
+  it("accepts an 8.875% default tax rate", () => {
+    const result = companyProfileUpdateSchema.safeParse({ companyName: "Demo", defaultTaxRate: 8.875 });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.defaultTaxRate).toBe(8.875);
+  });
+
+  it("rejects a default tax rate with more than 4 decimal places", () => {
+    const result = companyProfileUpdateSchema.safeParse({ companyName: "Demo", defaultTaxRate: 8.87555 });
     expect(result.success).toBe(false);
   });
 });

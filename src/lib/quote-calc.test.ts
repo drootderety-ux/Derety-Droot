@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateQuote, roundHalfUp, type QuoteDocumentInput, type QuoteLineInput } from "./quote-calc";
+import { calculateQuote, roundHalfUp, totalsStorageError, type QuoteDocumentInput, type QuoteLineInput } from "./quote-calc";
 
 function line(overrides: Partial<QuoteLineInput> = {}): QuoteLineInput {
   return { quantity: 1, unitPrice: 1000, discountPercent: 0, taxRate: null, isSection: false, ...overrides };
@@ -325,5 +325,120 @@ describe("calculateQuote — composite", () => {
     expect(totals.taxTotal).toBe(0);
     // positional (2997 − 1499) + document (1499) reconcile with the gross total
     expect(totals.discountTotal).toBe(2997);
+  });
+});
+
+
+describe("calculateQuote — fractional quantities (QQ-005)", () => {
+  it("rounds 1.005 × $1.00 half-up to 101 cents despite the float 100.4999…", () => {
+    // 1.005 is not exactly representable in binary; the exact scaled-integer
+    // product 1005 × 100 = 100500/1000 = 100.5 must round up, not down.
+    const totals = calculateQuote(doc([line({ quantity: 1.005, unitPrice: 100 })]));
+    expect(totals.subtotal).toBe(101);
+  });
+
+  it("rounds 1.125 × $1.00 to 113 cents", () => {
+    const totals = calculateQuote(doc([line({ quantity: 1.125, unitPrice: 100 })]));
+    expect(totals.subtotal).toBe(113);
+  });
+
+  it("rounds 0.333 × $3.00 to 100 cents", () => {
+    const totals = calculateQuote(doc([line({ quantity: 0.333, unitPrice: 300 })]));
+    expect(totals.subtotal).toBe(100);
+  });
+});
+
+describe("calculateQuote — 3+ decimal tax rates (QQ-005)", () => {
+  it("computes 8.875% exclusive tax to the cent", () => {
+    const totals = calculateQuote(
+      doc([line({ quantity: 1, unitPrice: 1000 })], { taxMode: "EXCLUSIVE", taxRate: 8.875 })
+    );
+    // 1000 × 8.875% = 88.75 → 89
+    expect(totals.taxTotal).toBe(89);
+    expect(totals.taxBreakdown).toEqual([{ rate: 8.875, base: 1000, tax: 89 }]);
+    expect(totals.total).toBe(1089);
+  });
+
+  it("rounds an exact .5 boundary half-up (400¢ × 8.875% = 35.5 → 36)", () => {
+    const totals = calculateQuote(
+      doc([line({ quantity: 1, unitPrice: 400 })], { taxMode: "EXCLUSIVE", taxRate: 8.875 })
+    );
+    expect(totals.taxTotal).toBe(36);
+  });
+
+  it("computes 8.875% inclusive tax to the cent", () => {
+    const totals = calculateQuote(
+      doc([line({ quantity: 1, unitPrice: 1000 })], { taxMode: "INCLUSIVE", taxRate: 8.875 })
+    );
+    // tax = 1000 × 8.875 / 108.875 = 81.511… → 82; total stays 1000
+    expect(totals.taxTotal).toBe(82);
+    expect(totals.total).toBe(1000);
+  });
+
+  it("keeps 8.875% distinct from 8.25% across rate groups and reconciles", () => {
+    const totals = calculateQuote(
+      doc(
+        [line({ quantity: 1, unitPrice: 3333, taxRate: 8.875 }), line({ quantity: 1, unitPrice: 7777, taxRate: 8.25 }), line({ quantity: 1, unitPrice: 1234 })],
+        { taxMode: "EXCLUSIVE", taxRate: 8.875 }
+      )
+    );
+    const lineTaxSum = totals.lineItems.reduce((sum, l) => sum + l.taxAmount, 0);
+    expect(lineTaxSum).toBe(totals.taxTotal);
+    expect(totals.taxBreakdown.reduce((sum, g) => sum + g.tax, 0)).toBe(totals.taxTotal);
+    expect(totals.taxBreakdown.map((g) => g.rate)).toEqual([8.25, 8.875]);
+    // Lines 1 and 3 share the 8.875% group: the tax rounds ONCE per group —
+    // group base 4567 × 8.875% = 405.32… → 405; group 8.25%: 7777 × 8.25% = 641.60… → 642.
+    expect(totals.taxBreakdown.map((g) => g.tax)).toEqual([642, 405]);
+    expect(totals.taxTotal).toBe(642 + 405);
+  });
+});
+
+describe("calculateQuote — sequential discounts (QQ-005)", () => {
+  it("applies a line discount, then the document percent, then 8.875% tax", () => {
+    const totals = calculateQuote(
+      doc([line({ quantity: 1, unitPrice: 999, discountPercent: 10 })], {
+        discountType: "PERCENT",
+        discountValue: 12.5,
+        taxMode: "EXCLUSIVE",
+        taxRate: 8.875,
+      })
+    );
+    // gross 999 → line 899.1 → 899; doc discount 12.5% of 899 = 112.375 → 112
+    expect(totals.subtotal).toBe(899);
+    expect(totals.discountTotal).toBe(999 - 899 + 112);
+    // tax base 787 × 8.875% = 69.838… → 70
+    expect(totals.taxTotal).toBe(70);
+    expect(totals.total).toBe(787 + 70);
+  });
+
+  it("collapses a 100% discount to a zero total", () => {
+    const totals = calculateQuote(
+      doc([line({ quantity: 3, unitPrice: 999 })], { discountType: "PERCENT", discountValue: 100, taxMode: "EXCLUSIVE", taxRate: 8.875 })
+    );
+    expect(totals.total).toBe(0);
+    expect(totals.taxTotal).toBe(0);
+    expect(totals.discountTotal).toBe(2997);
+  });
+});
+
+describe("totalsStorageError (QQ-005)", () => {
+  const base = { lineItems: [], subtotal: 0, discountTotal: 0, taxTotal: 0, total: 0, taxBreakdown: [] };
+
+  it("accepts large but storable totals ($20M)", () => {
+    const totals = { ...base, subtotal: 2_000_000_000, total: 2_000_000_000 };
+    expect(totalsStorageError(totals)).toBeNull();
+  });
+
+  it("rejects a document total beyond the 32-bit Int column", () => {
+    const totals = { ...base, subtotal: 2_147_483_648, total: 2_147_483_648 };
+    const error = totalsStorageError(totals);
+    expect(error).toMatch(/21,474,836\.47/);
+    expect(error).toMatch(/totals are too large/);
+  });
+
+  it("rejects an oversized line total", () => {
+    const totals = { ...base, total: 2_100_000_000, lineItems: [{ lineTotal: 2_147_483_648, taxRate: null, taxAmount: 0 }] };
+    const error = totalsStorageError(totals);
+    expect(error).toMatch(/line total is too large/);
   });
 });

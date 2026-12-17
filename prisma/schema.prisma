@@ -155,9 +155,13 @@ model Quote {
   currency String
   // "NONE" | "EXCLUSIVE" | "INCLUSIVE"
   taxMode       String
+  // Percent with up to 4 decimal places (8.875% US tax). Float (double
+  // precision) round-trips these for display; cent math snaps to the
+  // 1/10,000 scale in src/lib/quote-calc.ts, so no Decimal column is needed.
   taxRate       Float
   // "NONE" | "PERCENT" | "FIXED"
   discountType  String  @default("NONE")
+  // PERCENT: percent (≤4 decimals); FIXED: minor units (integer cents).
   discountValue Float   @default(0)
   notes         String? // max 3000 chars, validated at app level
   paymentTerms  String?
@@ -166,6 +170,9 @@ model Quote {
   discountTotal Int
   taxTotal    Int
   total       Int
+  // The four money columns above are 32-bit Int (max $21,474,836.47 in
+  // cents) — totalsStorageError() rejects larger documents with a clear
+  // validation error before any write.
 
   publicToken   String? @unique
   publicEnabled Boolean @default(false)
@@ -208,8 +215,8 @@ model QuoteItem {
   unit          String?
   quantity      Float // 3 decimal places, validated at app level
   unitPrice     Int // minor units
-  discountPercent Float @default(0) // 0-100
-  taxRate       Float?
+  discountPercent Float @default(0) // 0-100, up to 4 decimal places
+  taxRate       Float? // percent, up to 4 decimal places (8.875%)
   lineTotal     Int // minor units
   isSection     Boolean @default(false)
 
