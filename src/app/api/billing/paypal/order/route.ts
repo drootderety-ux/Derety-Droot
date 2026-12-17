@@ -18,7 +18,11 @@ export async function POST(req: Request) {
     const { userId } = await requireUserId();
 
     const config = getPaypalConfig();
-    if (!config) {
+    // Stage 20: a FULL config is required to create an order. Without a
+    // webhook ID refund events can never be processed for it (the webhook
+    // route answers 503 BILLING_NOT_CONFIGURED), so the buyer could pay for
+    // a purchase whose refunds would silently go nowhere.
+    if (!config?.webhookId) {
       throw new ApiError(503, "BILLING_NOT_CONFIGURED", "Online payments are not configured yet. Please try again later.");
     }
 

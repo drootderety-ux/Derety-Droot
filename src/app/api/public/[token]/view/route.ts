@@ -19,14 +19,23 @@ export async function POST(req: Request, { params }: RouteContext) {
       where: { publicToken: params.token, publicEnabled: true, deletedAt: null },
       select: { id: true, status: true, firstViewedAt: true },
     });
-    if (!quote || quote.status === "DRAFT") {
+    if (!quote) {
       return Response.json({ error: { code: "NOT_FOUND", message: "Document not found." } }, { status: 404 });
     }
+    // QQ-006: a published DRAFT (the Ready state) is viewable — the owner
+    // shared the link on purpose — but it is not "viewed by the client" in
+    // the statistics sense until it is really SENT.
 
     // Bots and link previews render the page for a snapshot, not a human —
     // they must not count (no increment, no VIEW event). The response is
     // still 204 so the preview machinery is not disturbed.
     if (isBotUserAgent(req.headers.get("user-agent"))) {
+      return new Response(null, { status: 204 });
+    }
+
+    // A published DRAFT (Ready) is viewable but not yet part of the sent
+    // lifecycle: no viewCount, no VIEWED event — the owner has not sent it.
+    if (quote.status === "DRAFT") {
       return new Response(null, { status: 204 });
     }
 

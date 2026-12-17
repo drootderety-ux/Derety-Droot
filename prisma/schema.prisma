@@ -224,7 +224,7 @@ model QuoteEvent {
   quoteId String
   quote   Quote  @relation(fields: [quoteId], references: [id], onDelete: Cascade)
 
-  // "CREATED" | "UPDATED" | "SENT" | "VIEWED" | "APPROVED" | "REJECTED" | "REOPENED" | "PDF_DOWNLOADED"
+  // "CREATED" | "UPDATED" | "SENT" | "VIEWED" | "APPROVED" | "REJECTED" | "REOPENED" | "PDF_DOWNLOADED" | "SHARED"
   type String
   meta Json?
 

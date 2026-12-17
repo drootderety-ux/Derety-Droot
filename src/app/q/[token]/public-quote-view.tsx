@@ -17,7 +17,7 @@ import { QuoteDocumentPreview } from "@/components/quotes/quote-document-preview
  * applied locally (the server enforces idempotency regardless).
  */
 
-type QuoteStatus = "SENT" | "APPROVED" | "REJECTED";
+type QuoteStatus = "DRAFT" | "SENT" | "APPROVED" | "REJECTED";
 
 interface DecisionState {
   status: QuoteStatus;
@@ -40,14 +40,18 @@ interface PublicQuoteViewProps {
 export function PublicQuoteView({ token, document, initialStatus, initialDecidedAt, initialDecisionByName, initialDecisionComment, initialExpired }: PublicQuoteViewProps) {
   const t = getDocumentStrings(document.locale);
   const [decision, setDecision] = useState<DecisionState | null>(
+    // QQ-006: a published DRAFT (Ready) is view-only — the decision form and
+    // the decided card appear only for a really SENT document.
     initialStatus === "SENT"
       ? null
-      : {
-          status: initialStatus === "REJECTED" ? "REJECTED" : "APPROVED",
-          decidedAt: initialDecidedAt,
-          decisionByName: initialDecisionByName,
-          decisionComment: initialDecisionComment,
-        }
+      : initialStatus === "DRAFT"
+        ? null
+        : {
+            status: initialStatus === "REJECTED" ? "REJECTED" : "APPROVED",
+            decidedAt: initialDecidedAt,
+            decisionByName: initialDecisionByName,
+            decisionComment: initialDecisionComment,
+          }
   );
   const [name, setName] = useState("");
   const [comment, setComment] = useState("");
@@ -105,7 +109,13 @@ export function PublicQuoteView({ token, document, initialStatus, initialDecided
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
       <div className="mb-6 text-sm text-muted-foreground" role="status">
-        {decision ? (decision.status === "APPROVED" ? t.statusApproved : t.statusRejected) : t.statusSent}
+        {decision
+          ? decision.status === "APPROVED"
+            ? t.statusApproved
+            : t.statusRejected
+          : initialStatus === "DRAFT"
+            ? t.statusReady
+            : t.statusSent}
       </div>
 
       <QuoteDocumentPreview {...document} />

@@ -6,10 +6,12 @@ import { requestOrigin } from "@/lib/request-origin";
 type RouteContext = { params: { quoteId: string } };
 
 /**
- * Enables the public link: generates the crypto token, flips publicEnabled on
- * and moves DRAFT → SENT (sentAt + SENT event). Sharing is idempotent — the
- * token is kept once issued so already-shared links stay valid; APPROVED and
- * REJECTED documents are not reset to SENT (only the owner's reopen does that).
+ * Enables the public link: generates the crypto token and flips publicEnabled.
+ * QQ-006: sharing is NOT sending — the status and sentAt stay untouched, so a
+ * DRAFT remains an editable DRAFT and dashboard statistics stay honest until a
+ * real send happens (POST .../send). Sharing is idempotent — the token is kept
+ * once issued so already-shared links stay valid; a decided document keeps its
+ * status (only the owner's reopen does that).
  */
 export async function POST(req: Request, { params }: RouteContext) {
   try {
@@ -21,29 +23,30 @@ export async function POST(req: Request, { params }: RouteContext) {
       throw new ApiError(404, "NOT_FOUND", "Document not found.");
     }
 
-    const now = new Date();
+    const wasDisabled = !quote.publicEnabled;
     const publicToken = quote.publicToken ?? generateToken();
-    const wasDraft = quote.status === "DRAFT";
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const saved = await tx.quote.update({
-        where: { id: quote.id },
-        data: {
-          publicToken,
-          publicEnabled: true,
-          ...(wasDraft ? { status: "SENT", sentAt: now } : {}),
-        },
-      });
-      await tx.quoteEvent.create({
+    const updated = await prisma.quote.update({
+      where: { id: quote.id },
+      data: {
+        publicToken,
+        publicEnabled: true,
+      },
+    });
+
+    // QQ-006 item 7: no SENT event here — a repeated open of the Share window
+    // must not fabricate send history. SHARED is only logged on the first
+    // enable, so the timeline shows one clean entry per link.
+    if (wasDisabled) {
+      await prisma.quoteEvent.create({
         data: {
           quoteId: quote.id,
-          type: "SENT",
+          type: "SHARED",
           // The token itself is never logged — it is a capability.
-          meta: { shared: true, firstShare: !quote.publicEnabled, ...(wasDraft ? { fromDraft: true } : {}) },
+          meta: { firstShare: true },
         },
       });
-      return saved;
-    });
+    }
 
     return Response.json({
       publicToken,

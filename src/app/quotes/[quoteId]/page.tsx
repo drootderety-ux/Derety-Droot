@@ -80,7 +80,11 @@ export default async function QuoteCardPage({ params }: { params: { quoteId: str
             {clientName ?? "—"} · {formatUsd(quote.total)} {quote.currency}
           </p>
         </div>
-        <DocumentCardActions quoteId={quote.id} status={quote.status as "DRAFT" | "SENT" | "APPROVED" | "REJECTED"} />
+        <DocumentCardActions
+          quoteId={quote.id}
+          status={quote.status as "DRAFT" | "SENT" | "APPROVED" | "REJECTED"}
+          publicEnabled={quote.publicEnabled}
+        />
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

@@ -16,6 +16,12 @@ export interface PlanLimits {
   maxQuotesPerMonth: number | null;
   maxCatalogItems: number | null;
   maxClients: number | null;
+  /**
+   * QQ-009: user templates do not exist yet (deferred to QQ-010, stage 3).
+   * The field stays in the entitlements shape so a later introduction is
+   * additive, but nothing may ADVERTISE it — the Pricing page no longer
+   * renders a templates row.
+   */
   maxTemplates: number | null;
   watermark: boolean;
 }

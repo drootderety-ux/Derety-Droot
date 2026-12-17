@@ -180,3 +180,18 @@ export function addDaysIso(isoDate: string, days: number): string {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+
+/**
+ * QQ-004 publish gate, pure so the rule is unit-testable: the client must
+ * never share/export a stale document. The gate passes only when the state
+ * is a server-confirmed save of what the user sees now.
+ *
+ * - "dirty"/"error"/"idle" — an unsaved, failed, or unsaved-at-all state:
+ *   a save is required first.
+ * - "saving" — a save is in flight that raced a further edit (revision 3.3):
+ *   still not confirmed, save again.
+ * - "saved" — the server confirmed THIS state: safe to publish.
+ */
+export function shouldSaveBeforePublish(state: "idle" | "dirty" | "saving" | "saved" | "error"): boolean {
+  return state !== "saved";
+}
