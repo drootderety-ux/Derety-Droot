@@ -74,6 +74,19 @@ export async function consumeQuoteQuota(userId: string, now: Date = new Date()):
     }
   }
 
+  // Stage 16: lost the create race — another parallel call created the row
+  // and its count=1 IS our first consumed slot (the winner's create spent
+  // one slot, not the whole quota). The conditional increment decides
+  // fairly whether a slot remains under the cap; rejecting here would cap
+  // parallel creations at 1 instead of `limit` (the hardening-concurrency
+  // flake: 8 parallel calls under load all missed the row, one created it,
+  // and the other seven were wrongly told PLAN_LIMIT_REACHED).
+  const retry = await prisma.usageCounter.updateMany({
+    where: { userId, period, quotesCreated: { lt: limit } },
+    data: { quotesCreated: { increment: 1 } },
+  });
+  if (retry.count > 0) return;
+
   const message = `You have reached the Free plan limit of ${limit} documents per month. Upgrade to Pro for unlimited documents.`;
   throw new ApiError(402, "PLAN_LIMIT_REACHED", message);
 }

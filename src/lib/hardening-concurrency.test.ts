@@ -181,11 +181,24 @@ describe("consumeQuoteQuota (owner review item 8)", () => {
 });
 
 describe("consumeRateLimit (owner review item 4)", () => {
+  // The limiter derives its epoch-aligned fixed windows from the `now`
+  // parameter (default: the real clock). These tests used to call it without
+  // `now`, so a slow DB round-trip under full parallel suite load could push
+  // a call sequence across a minute/hour boundary mid-test — the window then
+  // resets (correct limiter behavior, by design) and the drained-count
+  // assertions break. That was the hardening-concurrency flake. Pinning
+  // `now` lands every sequence in one deterministic window and isolates each
+  // test's bucket keys, without touching what is asserted.
+  const RATE_NOW = NOW;
+  /** Per-test unique key: limiter state never leaks between tests. */
+  const uniqueKey = (label: string) => `${label}-${randomUUID()}`;
+
   it("allows up to max per window then blocks, with Retry-After", async () => {
     // login: 5 per minute.
+    const key = uniqueKey("ip");
     const results = [];
     for (let i = 0; i < 7; i++) {
-      results.push(await consumeRateLimit("login", `ip:${i < 5 ? "same" : "same"}`));
+      results.push(await consumeRateLimit("login", key, RATE_NOW));
     }
     expect(results.slice(0, 5).every((r) => r.allowed)).toBe(true);
     expect(results.slice(5).every((r) => !r.allowed)).toBe(true);
@@ -196,28 +209,31 @@ describe("consumeRateLimit (owner review item 4)", () => {
   });
 
   it("keys are independent", async () => {
-    const a = await consumeRateLimit("register", "ip-a");
-    const b = await consumeRateLimit("register", "ip-b");
+    const a = await consumeRateLimit("register", uniqueKey("ip-a"), RATE_NOW);
+    const b = await consumeRateLimit("register", uniqueKey("ip-b"), RATE_NOW);
     expect(a.allowed && b.allowed).toBe(true);
   });
 
   it("parallel callers cannot exceed the cap", async () => {
+    const key = uniqueKey("flood-key");
     const results = await Promise.all(
-      Array.from({ length: 10 }, () => consumeRateLimit("forgotPassword", "flood-key"))
+      Array.from({ length: 10 }, () => consumeRateLimit("forgotPassword", key, RATE_NOW))
     );
     expect(results.filter((r) => r.allowed)).toHaveLength(3); // forgotPassword max = 3
     expect(results.filter((r) => !r.allowed)).toHaveLength(7);
   });
 
   it("a stale window resets the bucket", async () => {
-    const key = `stale-${randomUUID()}`;
-    for (let i = 0; i < 5; i++) await consumeRateLimit("login", key);
-    expect((await consumeRateLimit("login", key)).allowed).toBe(false);
+    const key = uniqueKey("stale");
+    for (let i = 0; i < 5; i++) await consumeRateLimit("login", key, RATE_NOW);
+    expect((await consumeRateLimit("login", key, RATE_NOW)).allowed).toBe(false);
 
-    // Simulate window rollover: drag windowStart into the past.
+    // Simulate window rollover deterministically: drag the row's windowStart
+    // two windows into the past, then consume at the pinned RATE_NOW — the
+    // limiter must treat the row as stale and reset it.
     const { RateLimitWindowShift } = await shiftWindow(key);
     expect(RateLimitWindowShift).toBe(true);
-    expect((await consumeRateLimit("login", key)).allowed).toBe(true);
+    expect((await consumeRateLimit("login", key, RATE_NOW)).allowed).toBe(true);
   });
 
   /** Move the bucket's windowStart one window into the past. */
@@ -226,8 +242,9 @@ describe("consumeRateLimit (owner review item 4)", () => {
     if (!bucket) throw new Error("bucket missing");
     await prisma.rateLimitBucket.update({
       where: { key: `login:${key}` },
-      data: { windowStart: new Date(bucket.windowStart.getTime() - 2 * 60_000) },
+      data: { windowStart: new Date(RATE_NOW.getTime() - 2 * 60_000) },
     });
     return { RateLimitWindowShift: true };
   }
 });
+
