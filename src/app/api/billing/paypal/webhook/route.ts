@@ -4,11 +4,10 @@ import { ApiError, apiErrorResponse } from "@/lib/api";
 import { getPaypalConfig } from "@/lib/billing/config";
 import {
   completeProPurchase,
-  processRefundEvent,
   recordAmountMismatch,
   recordRefundUnprocessable,
-  resolveRefundOrderIdByCaptureId,
 } from "@/lib/billing/grant";
+import { handleRefundEvent, queuePendingRefund, reconcilePendingRefunds } from "@/lib/billing/refund-queue";
 import { verifyWebhookSignature, type PaypalRequestHeaders } from "@/lib/billing/paypal";
 import { mapPaypalEvent } from "@/lib/billing/webhook-event";
 import { frozenPromoFromIntent, getOrderIntent, matchFrozenAmount } from "@/lib/billing/intent";
@@ -81,7 +80,8 @@ export async function POST(req: Request) {
       throw new ApiError(400, "WEBHOOK_VERIFICATION_FAILED", "Webhook signature verification failed.");
     }
 
-    const mapped = mapPaypalEvent(JSON.parse(rawBody));
+    const rawEvent: unknown = JSON.parse(rawBody);
+    const mapped = mapPaypalEvent(rawEvent);
     if (mapped.kind === "IGNORED") {
       return Response.json({ received: true, handled: false });
     }
@@ -146,54 +146,69 @@ export async function POST(req: Request) {
         frozenPromo,
         now,
       });
+      // Stage 15: the payment row this capture just created may be the one
+      // a previously queued refund event was waiting for — reconcile now
+      // and catch the common race immediately. Never fails the capture:
+      // a reconciliation error leaves the queue pending for the next pass.
+      try {
+        const reconciled = await reconcilePendingRefunds();
+        if (reconciled.processed > 0) {
+          console.log(`paypal webhook: reconciled ${reconciled.processed} pending refund event(s) after capture`);
+        }
+      } catch (reconcileError) {
+        console.error("paypal webhook: pending refund reconciliation failed", reconcileError);
+      }
       return Response.json({ received: true, handled: true });
     }
 
     // CAPTURE_REFUNDED — the event's own amount drives the partial refund
     // math (owner-confirmed: cumulative totals, delta subtraction).
-    // Stage 14 fix 4: an unprocessable payload is recorded and answered
-    // 2xx (handled: false) — never a full-refund guess, never a silent
-    // drop with nothing written anywhere.
-    if (mapped.amountCents === null) {
-      // Real Sandbox REFUNDED payloads always carry resource.amount.value;
-      // a payload without one cannot be measured, so access is untouched
-      // and the anomaly lands in the audit log for a human.
-      console.error(`paypal webhook: refund without a parseable amount`, mapped.eventId);
-      await recordRefundUnprocessable({
-        eventId: mapped.eventId,
-        refundId: mapped.refundId,
-        orderId: mapped.orderId,
-        captureId: mapped.captureId,
-        reason: "missing amount",
-      });
-      return Response.json({ received: true, handled: false });
-    }
-
-    let providerOrderId = mapped.orderId;
-    if (!providerOrderId && mapped.captureId) {
-      // Fallback: the payload omitted supplementary_data.related_ids.order_id
-      // but carries a capture id — resolve the payment by the capture id the
-      // capture route stored in providerEventId.
-      providerOrderId = await resolveRefundOrderIdByCaptureId(mapped.captureId);
-    }
-    if (!providerOrderId) {
-      console.error(`paypal webhook: refund without order id`, mapped.eventId);
-      await recordRefundUnprocessable({
-        eventId: mapped.eventId,
-        refundId: mapped.refundId,
-        orderId: mapped.orderId,
-        captureId: mapped.captureId,
-        reason: "missing order id",
-      });
-      return Response.json({ received: true, handled: false });
-    }
-
-    await processRefundEvent({
-      providerOrderId,
-      providerEventId: mapped.eventId,
+    // Stage 15: PAYMENT_NOT_FOUND (the refund raced ahead of its payment
+    // row) is no longer swallowed with a 2xx "handled" — the event is
+    // persisted in the pending queue and the non-2xx answer keeps PayPal's
+    // retry schedule redelivering it too.
+    const outcome = await handleRefundEvent({
+      eventId: mapped.eventId,
+      refundId: mapped.refundId,
+      orderId: mapped.orderId,
+      captureId: mapped.captureId,
       amountCents: mapped.amountCents,
-      now: new Date(),
     });
+
+    if (outcome.status === "UNPROCESSABLE") {
+      // Unprocessable payloads (no parseable amount, or no order/capture id
+      // to ever resolve) are recorded and answered 2xx — never a
+      // full-refund guess, never a silent drop. A payload with a capture id
+      // but no order id IS resolvable once the payment lands, so it is
+      // queued instead (same race as PAYMENT_NOT_FOUND).
+      console.error(`paypal webhook: unprocessable refund event`, mapped.eventId, outcome.reason);
+      await recordRefundUnprocessable({
+        eventId: mapped.eventId,
+        refundId: mapped.refundId,
+        orderId: mapped.orderId,
+        captureId: mapped.captureId,
+        reason: outcome.reason,
+      });
+      return Response.json({ received: true, handled: false });
+    }
+
+    if (outcome.status === "PAYMENT_NOT_FOUND") {
+      // The event raced ahead of its payment record. Persist it durably
+      // (reconciliation reprocesses it once the capture lands) and answer
+      // non-2xx so PayPal's own retry schedule also redelivers — the
+      // refund must never be lost to a single failed lookup.
+      console.error(`paypal webhook: refund for a payment that does not exist yet — queued`, mapped.eventId, mapped.orderId);
+      await queuePendingRefund({
+        eventId: mapped.eventId,
+        refundId: mapped.refundId,
+        orderId: mapped.orderId,
+        captureId: mapped.captureId,
+        amountCents: mapped.amountCents,
+        payload: rawEvent,
+      });
+      return Response.json({ received: true, handled: false, pending: true }, { status: 404 });
+    }
+
     // NOT_REFUNDABLE (a refund event against a manual grant) is mapped like
     // ALREADY_PROCESSED: answer 2xx/handled so PayPal stops retrying — the
     // anomaly is already recorded in payment.meta/audit by the processor.

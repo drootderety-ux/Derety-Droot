@@ -93,3 +93,38 @@ jobs:
           # PostgreSQL URL is all Prisma needs to compile the schema.
           DATABASE_URL: "postgresql://build:build@localhost:5432/build"
         run: pnpm build
+
+      # Stage 19: page smoke checks — NOT optional, they run in this standard
+      # job on every PR. The Stage 18 bug (500 on /quotes/[quoteId]) passed CI
+      # because no check ever requested the rendered pages; this step closes
+      # that gap. It runs the built app with `next start` against the same
+      # real PostgreSQL 16 service, then drives it with Playwright Chromium
+      # (already installed above for the PDF route): every key page must
+      # answer 200 and render its key content — login/signup forms, the
+      # dashboard list, the quote page status badge, the public link with the
+      # approve button, and the print layout. Session pages are reached with
+      # a real login of the seeded demo user.
+      - name: Apply migrations and seed
+        if: hashFiles('package.json') != ''
+        env:
+          DATABASE_URL: postgresql://quickquote:quickquote@localhost:5432/quickquote_test
+        run: pnpm db:deploy && pnpm db:seed
+
+      - name: Page smoke checks (production build)
+        if: hashFiles('package.json') != ''
+        env:
+          DATABASE_URL: postgresql://quickquote:quickquote@localhost:5432/quickquote_test
+          SMOKE_BASE_URL: http://localhost:3100
+          # Production-mode requirements (src/instrumentation.ts fails fast
+          # without it): the smoke server runs with NODE_ENV=production.
+          APP_URL: http://localhost:3100
+          AUTH_SECRET: ci-smoke-secret-not-used-for-real-users
+        run: |
+          npx next start -p 3100 &
+          server_pid=$!
+          for i in $(seq 1 30); do
+            curl -sf -o /dev/null http://localhost:3100/login && break
+            sleep 1
+          done
+          npx vitest run tests/pages.smoke.test.ts
+          kill $server_pid
