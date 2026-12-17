@@ -1,3 +1,9 @@
+"use client";
+
+// Client component: the labels come from the LocaleProvider via useLocale().
+// Rendered both from the client dashboard and from Server Components (the
+// /quotes/[quoteId] page) — without this directive the server render of the
+// page throws (hooks are not allowed in the RSC layer) and the page 500s.
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import type { QuoteStatus } from "@/lib/quote-filters";

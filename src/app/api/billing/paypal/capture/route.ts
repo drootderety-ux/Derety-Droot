@@ -3,52 +3,11 @@ import { ApiError, apiErrorResponse, readJsonBody, requireUserId } from "@/lib/a
 import { parseBodyOr400 } from "@/lib/api-validation";
 import { getPaypalConfig } from "@/lib/billing/config";
 import { completeProPurchase, recordAmountMismatch } from "@/lib/billing/grant";
+import { reconcilePendingRefunds } from "@/lib/billing/refund-queue";
 import { capturePaypalOrder } from "@/lib/billing/paypal";
 import { captureSchema, type PurchasablePlan } from "@/lib/billing/validation";
 import { parseCustomId } from "@/lib/billing/webhook-event";
 import { frozenPromoFromIntent, getOrderIntent, matchFrozenAmount } from "@/lib/billing/intent";
-import type { FrozenPromo } from "@/lib/billing/grant";
-import type { PromoData } from "@/lib/billing/promo";
-import type { AmountMatch } from "@/lib/billing/purchase-pricing";
-import { checkCapturedAmount, revalidatePromo } from "@/lib/billing/purchase-pricing";
-
-/**
- * Owner review round 3 (price freeze): validate the captured amount against
- * the order's FROZEN expectation when a PaymentIntent exists (the promo was
- * validated once at order creation and never re-checked). Orders without an
- * intent — legacy rows created before this change, or grants that bypass the
- * PayPal order flow — fall back to revalidating the promo from the DB and
- * recomputing the expected price (same PAYMENT_AMOUNT_MISMATCH as before).
- * This fallback is deliberate: such orders have no frozen terms to honor.
- */
-async function resolveAmountMatch(options: {
-  providerOrderId: string;
-  userId: string;
-  plan: "PRO_MONTHLY" | "PRO_ANNUAL";
-  promoCode: string | null;
-  captured: { amountCents: number; currency: string };
-  now: Date;
-}): Promise<{ match: AmountMatch; frozenPromo: FrozenPromo | null; basePeriodDays: number }> {
-  const plan = PRICING[options.plan];
-  const intent = await getOrderIntent(options.providerOrderId);
-  if (intent) {
-    // Belt-and-suspenders: the intent and custom_id must agree on the owner.
-    if (intent.userId !== options.userId) {
-      throw new ApiError(403, "ORDER_MISMATCH", "This order belongs to a different account.");
-    }
-    return {
-      match: matchFrozenAmount(intent, options.captured),
-      frozenPromo: frozenPromoFromIntent(intent),
-      basePeriodDays: intent.basePeriodDays,
-    };
-  }
-  const promo: PromoData | null = await revalidatePromo(options.promoCode, options.now);
-  return {
-    match: checkCapturedAmount(options.plan, promo, options.captured),
-    frozenPromo: null,
-    basePeriodDays: plan.periodDays,
-  };
-}
 
 /** custom_id is attacker-independent (server-written), but validate the plan anyway. */
 function isPurchasablePlan(plan: string | null): plan is PurchasablePlan {
@@ -70,6 +29,26 @@ export async function POST(req: Request) {
     }
 
     const input = parseBodyOr400(await readJsonBody(req), captureSchema);
+
+    // Stage 20: ownership is verified from the SERVER-side OrderIntent
+    // BEFORE any PayPal call — capturePaypalOrder charges the buyer, so it
+    // must never run for an order that does not belong to the caller (the
+    // previous flow learned the owner from custom_id only AFTER the charge).
+    // The intent is written by the order route with the same orderId the
+    // client posts here.
+    //
+    // Legacy orders WITHOUT an intent (created before intents existed) are
+    // rejected with 403 too — deliberately, rather than an audited
+    // unverified-capture path. Such an order cannot be owner-verified at
+    // all, and a capture without an owner check would let ANY signed-in
+    // account charge the PayPal of whoever created the order id. These
+    // orders are stale: every legitimate purchase goes through the order
+    // flow, which always records the intent, so nothing real is lost.
+    const intent = await getOrderIntent(input.orderId);
+    if (!intent || intent.userId !== userId) {
+      throw new ApiError(403, "ORDER_MISMATCH", "This order belongs to a different account.");
+    }
+
     const captured = await capturePaypalOrder(config, input.orderId);
     if (captured.status !== "COMPLETED") {
       throw new ApiError(402, "PAYPAL_NOT_COMPLETED", `Payment status is ${captured.status}. No access was granted.`);
@@ -85,24 +64,26 @@ export async function POST(req: Request) {
       throw new ApiError(502, "PAYPAL_BAD_ORDER", "The payment order is missing a valid plan.");
     }
 
-    // Owner review item 10: the captured amount and currency must match the
-    // expected price — from the FROZEN intent when one exists (promo validated
-    // once at creation), or recomputed from a revalidated promo otherwise.
-    // A mismatch records a MISMATCH payment + audit row and NEVER grants Pro.
+    // Owner review item 10 (stage 20): the captured amount and currency are
+    // compared with the FROZEN intent terms — the intent is guaranteed to
+    // exist here, it gated the capture. A mismatch records a MISMATCH
+    // payment + audit row and NEVER grants Pro.
+    //
+    // Owner review of archive #6 (stage 21): the currency is passed through
+    // VERBATIM. Substituting a missing capture currency with the expected
+    // "USD" would let an unverified-currency payment match the frozen terms
+    // and grant Pro. capturePaypalOrder already coerces an absent
+    // amount.currency_code to "", which matchFrozenAmount rejects as a
+    // mismatch — the empty string is recorded as-is in the audit row.
     const now = new Date();
     const plan = PRICING[custom.plan];
     const capturedAmount = {
       amountCents: captured.amountCents,
-      currency: captured.currency || "USD",
+      currency: captured.currency,
     };
-    const { match, frozenPromo, basePeriodDays } = await resolveAmountMatch({
-      providerOrderId: captured.orderId,
-      userId,
-      plan: custom.plan,
-      promoCode: custom.promoCode,
-      captured: capturedAmount,
-      now,
-    });
+    const match = matchFrozenAmount(intent, capturedAmount);
+    const frozenPromo = frozenPromoFromIntent(intent);
+    const basePeriodDays = intent.basePeriodDays;
     if (!match.ok) {
       await recordAmountMismatch({
         userId,
@@ -112,7 +93,7 @@ export async function POST(req: Request) {
         providerEventId: captured.captureId || null,
         promoCode: custom.promoCode,
         amountCents: captured.amountCents,
-        currency: captured.currency || "USD",
+        currency: captured.currency,
         expectedCents: match.expectedCents,
         expectedCurrency: match.expectedCurrency,
         now,
@@ -136,6 +117,19 @@ export async function POST(req: Request) {
       frozenPromo,
       now,
     });
+
+    // Stage 15: this capture may have just created the payment row a
+    // previously queued refund event was waiting for — reconcile now.
+    // Never fails the capture: a reconciliation error leaves the queue
+    // pending for the next pass.
+    try {
+      const reconciled = await reconcilePendingRefunds();
+      if (reconciled.processed > 0) {
+        console.log(`paypal capture: reconciled ${reconciled.processed} pending refund event(s)`);
+      }
+    } catch (reconcileError) {
+      console.error("paypal capture: pending refund reconciliation failed", reconcileError);
+    }
 
     return Response.json({
       status: result.status,

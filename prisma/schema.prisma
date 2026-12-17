@@ -231,7 +231,7 @@ model QuoteEvent {
   quoteId String
   quote   Quote  @relation(fields: [quoteId], references: [id], onDelete: Cascade)
 
-  // "CREATED" | "UPDATED" | "SENT" | "VIEWED" | "APPROVED" | "REJECTED" | "REOPENED" | "PDF_DOWNLOADED"
+  // "CREATED" | "UPDATED" | "SENT" | "VIEWED" | "APPROVED" | "REJECTED" | "REOPENED" | "PDF_DOWNLOADED" | "SHARED"
   type String
   meta Json?
 
@@ -349,6 +349,36 @@ model RateLimitBucket {
   count Int @default(0)
 
   @@index([windowStart])
+}
+
+model PendingWebhookEvent {
+  id String @id @default(cuid())
+
+  // PayPal event id (the webhook body's "id") — unique: a replayed delivery
+  // collapses into this row instead of creating a second one.
+  providerEventId String @unique
+
+  // PayPal event type, e.g. "PAYMENT.CAPTURE.REFUNDED".
+  kind String
+
+  // Denormalized from the payload for admin visibility without a JSON read.
+  orderId     String?
+  captureId   String?
+  amountCents Int?
+
+  // The raw verified webhook body — the source of truth for reprocessing.
+  payload Json
+
+  // Grows by one on every failed reconciliation pass; a healthy event is
+  // processed on the first one.
+  attempts  Int     @default(0)
+  lastError String?
+
+  receivedAt DateTime  @default(now())
+  processedAt DateTime?
+  updatedAt  DateTime  @updatedAt
+
+  @@index([processedAt, receivedAt])
 }
 
 model AuthToken {

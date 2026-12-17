@@ -1,7 +1,8 @@
 # QuickQuote
 
 Quote & estimate generator SaaS for small businesses and contractors (US market).
-MVP complete — all build stages are merged.
+MVP complete — the code is finished; the tail of the build stages lands as a
+draft PR chain (#15 → #16 → #17 → #18 → #19) awaiting owner review and merge.
 
 ## Stack
 

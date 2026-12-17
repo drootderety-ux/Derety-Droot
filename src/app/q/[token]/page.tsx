@@ -7,12 +7,14 @@ import { PublicQuoteView } from "./public-quote-view";
 
 /**
  * Public document page (ТЗ §4.4): reachable WITHOUT authorization — the
- * unguessable public token is the capability. Served only while the owner has
- * sharing enabled and the document is not a DRAFT (and not deleted).
+ * unguessable public token is the capability. Served while the owner has
+ * sharing enabled and the document is not deleted. A published DRAFT (the
+ * Ready state, QQ-006) renders view-only: the decision form below keys off
+ * the SENT status, and the decision server rejects everything else.
  */
 export async function generateMetadata({ params }: { params: { token: string } }): Promise<Metadata> {
   const quote = await prisma.quote.findFirst({
-    where: { publicToken: params.token, publicEnabled: true, deletedAt: null, status: { not: "DRAFT" } },
+    where: { publicToken: params.token, publicEnabled: true, deletedAt: null },
     select: { number: true, title: true },
   });
   return { title: quote ? `${quote.title ?? quote.number} — QuickQuote` : "QuickQuote" };
@@ -20,7 +22,7 @@ export async function generateMetadata({ params }: { params: { token: string } }
 
 export default async function PublicQuotePage({ params }: { params: { token: string } }) {
   const quote = await prisma.quote.findFirst({
-    where: { publicToken: params.token, publicEnabled: true, deletedAt: null, status: { not: "DRAFT" } },
+    where: { publicToken: params.token, publicEnabled: true, deletedAt: null },
     include: { items: { orderBy: { position: "asc" } } },
   });
   if (!quote) notFound();
