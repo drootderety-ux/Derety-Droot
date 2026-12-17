@@ -4,7 +4,7 @@ import { ApiError, apiErrorResponse, readJsonBody, requireUserId } from "@/lib/a
 import { parseBodyOr400 } from "@/lib/api-validation";
 import { quoteUpdateSchema } from "@/lib/validation";
 import { requireOwnedClient } from "@/lib/owned-client";
-import { calculateQuote, type QuoteDocumentInput } from "@/lib/quote-calc";
+import { calculateQuote, totalsStorageError, type QuoteDocumentInput } from "@/lib/quote-calc";
 
 type RouteContext = { params: { quoteId: string } };
 
@@ -92,6 +92,11 @@ export async function PATCH(req: Request, { params }: RouteContext) {
       taxMode: input.taxMode,
       taxRate: input.taxRate,
     } satisfies QuoteDocumentInput);
+
+    // Pre-DB range check: money columns are 32-bit Int — reject oversized
+    // documents with a clear 400 instead of an unhandled Prisma error.
+    const rangeError = totalsStorageError(totals);
+    if (rangeError) throw new ApiError(400, "TOTALS_OUT_OF_RANGE", rangeError);
 
     const issueDate = new Date(`${input.issueDate}T00:00:00Z`);
     const quote = await prisma.$transaction(async (tx) => {

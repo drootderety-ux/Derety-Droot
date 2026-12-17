@@ -116,10 +116,10 @@ export function parseDollarsToMinorUnits(value: string): number | null {
   return Math.round(dollars * 100);
 }
 
-/** Parses a percent value (0-100); null when invalid. */
+/** Parses a percent value (0-100, up to 4 decimals — e.g. 8.875% US tax); null when invalid. */
 export function parsePercent(value: string): number | null {
   const trimmed = value.trim().replace(",", ".");
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
+  if (!/^\d+(\.\d{1,4})?$/.test(trimmed)) return null;
   const parsed = Number(trimmed);
   return parsed >= 0 && parsed <= 100 ? parsed : null;
 }
@@ -230,4 +230,19 @@ export function addDaysIso(isoDate: string, days: number): string {
   const date = new Date(`${isoDate}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+
+/**
+ * QQ-004 publish gate, pure so the rule is unit-testable: the client must
+ * never share/export a stale document. The gate passes only when the state
+ * is a server-confirmed save of what the user sees now.
+ *
+ * - "dirty"/"error"/"idle" — an unsaved, failed, or unsaved-at-all state:
+ *   a save is required first.
+ * - "saving" — a save is in flight that raced a further edit (revision 3.3):
+ *   still not confirmed, save again.
+ * - "saved" — the server confirmed THIS state: safe to publish.
+ */
+export function shouldSaveBeforePublish(state: "idle" | "dirty" | "saving" | "saved" | "error"): boolean {
+  return state !== "saved";
 }

@@ -1,9 +1,17 @@
 import { z } from "zod";
+import { MAX_STORED_CENTS, RATE_SCALE } from "@/lib/quote-calc";
 
 export const passwordSchema = z.string().min(8, "Password must be at least 8 characters");
 
 export const taxModeSchema = z.enum(["NONE", "EXCLUSIVE", "INCLUSIVE"]);
 export const discountTypeSchema = z.enum(["NONE", "PERCENT", "FIXED"]);
+
+/**
+ * Float-safe decimal cap for percent inputs: percent values carry at most
+ * 4 decimal places (8.875% US tax). Mirrors parsePercent in quote-form.ts.
+ */
+const percentScaleSafe = (value: number): boolean =>
+  Number.isFinite(value) && Math.abs(Math.round(value * RATE_SCALE) - value * RATE_SCALE) < 1e-6;
 
 export const registerSchema = z.object({
   email: z.string().email("Enter a valid email address"),
@@ -92,6 +100,7 @@ export const catalogItemCreateSchema = z.object({
     .number({ invalid_type_error: "Tax rate must be a number" })
     .min(0, "Tax rate must be between 0 and 100")
     .max(100, "Tax rate must be between 0 and 100")
+    .refine(percentScaleSafe, "Tax rate supports up to 4 decimal places")
     .nullish()
     .transform((value) => value ?? null),
   category: optionalText(100),
@@ -143,6 +152,7 @@ export const companyProfileUpdateSchema = z.object({
     .number({ invalid_type_error: "Tax rate must be a number" })
     .min(0, "Tax rate must be between 0 and 100")
     .max(100, "Tax rate must be between 0 and 100")
+    .refine(percentScaleSafe, "Tax rate supports up to 4 decimal places")
     .default(0),
   defaultTaxLabel: z.string().trim().min(1).max(100).default("Sales tax"),
   defaultPaymentTerms: optionalText(2000),
@@ -183,25 +193,41 @@ const isoDate = z
 const taxRateInput = z
   .number({ invalid_type_error: "Tax rate must be a number" })
   .min(0, "Tax rate must be between 0 and 100")
-  .max(100, "Tax rate must be between 0 and 100");
+  .max(100, "Tax rate must be between 0 and 100")
+  .refine(percentScaleSafe, "Tax rate supports up to 4 decimal places");
 
-export const quoteItemSchema = z.object({
-  name: z.string().trim().min(1, "Item name is required").max(200, "Name must be at most 200 characters"),
-  description: optionalText(500),
-  unit: optionalText(50),
-  quantity: quantitySchema,
-  unitPrice: z
-    .number({ invalid_type_error: "Price must be a number" })
-    .int("Price must be a whole number of cents")
-    .min(0, "Price must not be negative")
-    .max(1_000_000_000, "Price is too large"),
-  discountPercent: z
-    .number({ invalid_type_error: "Discount must be a number" })
-    .min(0, "Discount must be between 0 and 100")
-    .max(100, "Discount must be between 0 and 100"),
-  taxRate: taxRateInput.nullish().transform((value) => value ?? null),
-  isSection: z.boolean().default(false),
-});
+export const quoteItemSchema = z
+  .object({
+    name: z.string().trim().min(1, "Item name is required").max(200, "Name must be at most 200 characters"),
+    description: optionalText(500),
+    unit: optionalText(50),
+    quantity: quantitySchema,
+    unitPrice: z
+      .number({ invalid_type_error: "Price must be a number" })
+      .int("Price must be a whole number of cents")
+      .min(0, "Price must not be negative")
+      .max(1_000_000_000, "Price is too large"),
+    discountPercent: z
+      .number({ invalid_type_error: "Discount must be a number" })
+      .min(0, "Discount must be between 0 and 100")
+      .max(100, "Discount must be between 0 and 100")
+      .refine(percentScaleSafe, "Discount supports up to 4 decimal places"),
+    taxRate: taxRateInput.nullish().transform((value) => value ?? null),
+    isSection: z.boolean().default(false),
+  })
+  .superRefine((value, ctx) => {
+    // Pre-DB range check (ТЗ QQ-005): lineTotal is stored in a 32-bit Int
+    // column, so reject lines whose gross amount (before discounts) cannot
+    // fit before a Prisma write can fail with an unhandled error.
+    const scaledGross = Math.round(value.quantity * 1000) * value.unitPrice;
+    if (!Number.isFinite(scaledGross) || scaledGross > MAX_STORED_CENTS * 1000 + 999) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["quantity"],
+        message: `Line amount is too large (the maximum per line is ${(MAX_STORED_CENTS / 100).toLocaleString("en-US")})`,
+      });
+    }
+  });
 
 export type QuoteItemInput = z.infer<typeof quoteItemSchema>;
 
@@ -221,7 +247,10 @@ export const quoteCreateSchema = z.object({
   discountValue: z
     .number({ invalid_type_error: "Discount must be a number" })
     .min(0, "Discount must not be negative")
-    .max(1_000_000_000, "Discount is too large"),
+    .max(1_000_000_000, "Discount is too large")
+    // PERCENT discounts mirror parsePercent (≤4 decimals); FIXED discounts
+    // are integer cents and pass the same check.
+    .refine(percentScaleSafe, "Discount supports up to 4 decimal places"),
   notes: optionalText(3000),
   paymentTerms: optionalText(2000),
   items: z.array(quoteItemSchema).min(1, "Add at least one item").max(100, "A document can have at most 100 items"),

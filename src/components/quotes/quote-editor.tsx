@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError } from "@/lib/api-client";
+import { downloadQuotePdf } from "@/lib/pdf-download";
 import { useLocale } from "@/components/locale-provider";
 import { initialAutosaveState, transitionAutosave as autosaveReducer, type AutosaveEvent, type AutosavePhase } from "@/lib/autosave";
 import { clearLocalDraft, loadLocalDraft, saveDraftLocally } from "@/lib/quote-draft-backup";
@@ -22,6 +23,7 @@ import {
   parseDollarsToMinorUnits,
   parsePercent,
   parseQuantity,
+  shouldSaveBeforePublish,
   todayIso,
   toCalcInput,
   type EditorDocumentState,
@@ -350,6 +352,47 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
     }
   }, [mode, savedQuoteId]);
 
+  /**
+   * QQ-004: the force-save behind Share and the PDF export. True only when
+   * the server has confirmed the CURRENT state — a save that raced a further
+   * edit (revision 3.3) or failed leaves dirty state and answers false, so
+   * the caller never publishes a stale document.
+   */
+  const saveForPublish = useCallback(async (): Promise<boolean> => {
+    // Anything that is not a server-confirmed save is saved first: dirty,
+    // failed, in-flight (a racing edit — revision 3.3), or never saved.
+    if (shouldSaveBeforePublish(saveStateRef.current)) {
+      await save();
+    }
+    // Re-check AFTER the awaited save: docRef holds what the user sees now.
+    return docRef.current !== null && saveStateRef.current === "saved";
+  }, [save]);
+
+  /**
+   * QQ-004 item 8: the editor's own PDF export obeys the same force-save
+   * gate — the rendered print view must show the user's current numbers,
+   * never the last autosave. Disabled while a render is in flight.
+   */
+  const handleEditorPdf = useCallback(async () => {
+    setPublishingPdf(true);
+    try {
+      if (savedQuoteId && (await saveForPublish())) {
+        await downloadQuotePdf(savedQuoteId);
+      }
+    } catch {
+      // downloadQuotePdf throws typed errors; the save indicator + a no-op
+      // button state are the feedback channel here.
+      setSaveState("error");
+    } finally {
+      setPublishingPdf(false);
+    }
+  }, [saveForPublish, savedQuoteId]);
+
+  /** QQ-006: the dialog's mark-as-sent updates the editor's status badge. */
+  const onDocumentChanged = useCallback(() => {
+    setDocStatus("SENT");
+  }, []);
+
   useEffect(() => {
     if (!doc || saveState !== "dirty") return;
     const timer = setTimeout(() => {
@@ -467,6 +510,24 @@ export function QuoteEditor({ mode, quoteId }: QuoteEditorProps) {
         <div className="flex items-center gap-3">
           <SaveStatusIndicator state={saveState} lastSavedAt={autosave.lastSavedAt} />
           {savedQuoteId ? <ShareQuoteButton quoteId={savedQuoteId} /> : null}
+          <SaveStatusIndicator state={saveState} />
+          {savedQuoteId ? (
+            <ShareQuoteButton
+              quoteId={savedQuoteId}
+              status={docStatus}
+              onBeforeShare={saveForPublish}
+              onDocumentChanged={onDocumentChanged}
+            />
+          ) : null}
+          <Button
+            variant="outline"
+            className="h-11"
+            disabled={publishingPdf}
+            aria-busy={publishingPdf}
+            onClick={() => void handleEditorPdf()}
+          >
+            <Download className="h-4 w-4" aria-hidden /> {publishingPdf ? t.common.loading : t.quotes.pdfExport}
+          </Button>
           <Button className="h-11" disabled={!canSave || saveState === "saving"} onClick={() => void save()}>
             {t.quotes.saveDraft}
           </Button>

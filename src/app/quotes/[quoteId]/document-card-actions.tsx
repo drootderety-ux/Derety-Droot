@@ -15,7 +15,15 @@ import { useLocale } from "@/components/locale-provider";
  * action menu; a delete navigates back to the dashboard because this document
  * no longer exists.
  */
-export function DocumentCardActions({ quoteId, status }: { quoteId: string; status: QuoteStatus }) {
+export function DocumentCardActions({
+  quoteId,
+  status,
+  publicEnabled,
+}: {
+  quoteId: string;
+  status: QuoteStatus;
+  publicEnabled?: boolean;
+}) {
   const { t } = useLocale();
   const router = useRouter();
 
@@ -31,7 +39,7 @@ export function DocumentCardActions({ quoteId, status }: { quoteId: string; stat
           </Link>
         </Button>
       ) : null}
-      <ShareQuoteButton quoteId={quoteId} />
+      <ShareQuoteButton quoteId={quoteId} status={status} publicEnabled={publicEnabled} />
       <QuoteActionsMenu quote={{ id: quoteId, status }} onChanged={onChanged} onDeleted={onDeleted} />
     </div>
   );

@@ -43,6 +43,7 @@ export interface DocumentStrings {
   decidedBy: (name: string) => string;
   decidedNoName: string;
   statusSent: string;
+  statusReady: string;
   statusApproved: string;
   statusRejected: string;
   decisionErrorNameRequired: string;
@@ -83,6 +84,7 @@ export const documentEn: DocumentStrings = {
   decidedBy: (name) => `Decision by ${name}`,
   decidedNoName: "Decision made",
   statusSent: "Awaiting decision",
+  statusReady: "Ready — awaiting the owner's send",
   statusApproved: "Approved",
   statusRejected: "Rejected",
   decisionErrorNameRequired: "Please enter your name to approve.",
@@ -124,6 +126,7 @@ const documentRu: DocumentStrings = {
   decidedBy: (name) => `Решение: ${name}`,
   decidedNoName: "Решение принято",
   statusSent: "Ожидает решения",
+  statusReady: "Готов — ожидает отправки владельцем",
   statusApproved: "Утверждено",
   statusRejected: "Отклонено",
   decisionErrorNameRequired: "Введите имя, чтобы утвердить документ.",

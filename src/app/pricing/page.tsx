@@ -88,10 +88,9 @@ export default async function PricingPage() {
                 <span className="text-muted-foreground">{t.pricing.limitClients}</span>
                 <LimitValue value={plan.maxClients} t={t} />
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t.pricing.limitTemplates}</span>
-                <LimitValue value={plan.maxTemplates} t={t} />
-              </div>
+              {/* QQ-009: the templates row is removed until the feature exists
+                  (QQ-010, stage 3) — the table must not advertise what the
+                  product cannot do. */}
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t.pricing.limitWatermark}</span>
                 <span>{plan.watermark ? t.pricing.yes : t.pricing.no}</span>

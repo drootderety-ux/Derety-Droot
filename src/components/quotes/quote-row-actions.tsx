@@ -29,6 +29,8 @@ import type { AppStrings } from "@/lib/i18n";
 interface QuoteActionTarget {
   id: string;
   status: QuoteStatus;
+  /** QQ-006: a published link skips the publish confirmation on re-share. */
+  publicEnabled?: boolean;
 }
 
 interface RowActionsState {
@@ -49,7 +51,7 @@ function useQuoteRowActions(
   onDeleted?: () => void
 ): RowActionsState {
   const { t } = useLocale();
-  const share = useShareQuote(quote.id);
+  const share = useShareQuote(quote.id, { status: quote.status, publicEnabled: quote.publicEnabled });
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

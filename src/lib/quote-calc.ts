@@ -4,7 +4,10 @@
  * the server, which always recomputes totals and never trusts client sums.
  *
  * All money is in minor units (integer cents). Rounding is half-up at every
- * step onto an integer number of cents.
+ * step onto an integer number of cents, computed in exact scaled-integer
+ * arithmetic (BigInt) — see `halfUpDivide`. Percent values (tax rates,
+ * percent discounts) carry up to 4 decimal places (8.875%) at the 1/10,000
+ * scale (`RATE_SCALE`).
  *
  * Discount semantics (single source of truth for stages 4-7, including PDF):
  *
@@ -72,6 +75,54 @@ export interface QuoteTotals {
   taxBreakdown: QuoteTaxRateGroup[];
 }
 
+/**
+ * Scale of percent values: tax rates and percent discounts carry up to 4
+ * decimal places (e.g. 8.875% — US sales tax). Percent math snaps every rate
+ * to an integer number of 1/10,000 units and runs in exact scaled-integer
+ * arithmetic, so storage in a Float column and float display never move a cent.
+ */
+export const RATE_SCALE = 10_000;
+
+/**
+ * Half-up rounding of `numerator / denominator` for nonnegative integers,
+ * computed in BigInt so the exact .5 boundary cannot flip: as a binary float,
+ * 1.005 × $1.00 is 100.49999999999999 and a cent is lost.
+ */
+export function halfUpDivide(numerator: bigint, denominator: bigint): number {
+  // floor(num/den + 1/2) — truncating BigInt division stays exact half-up.
+  return Number((numerator * 2n + denominator) / (denominator * 2n));
+}
+
+/** Snaps a percent to its 1/10,000 scale (inputs are capped at 4 decimals). */
+function percentBp(percent: number): bigint {
+  return BigInt(Math.round(percent * RATE_SCALE));
+}
+
+/** Prisma Int columns are 32-bit signed — the hard ceiling for stored cents. */
+export const MAX_STORED_CENTS = 2_147_483_647;
+
+/**
+ * Pre-DB range check (ТЗ QQ-005): returns a human-readable message when any
+ * money value destined for a 32-bit Int column cannot fit, null when the
+ * totals are storable. Callers turn a message into a 400 validation error.
+ */
+export function totalsStorageError(totals: QuoteTotals): string | null {
+  const overFields = (["subtotal", "discountTotal", "taxTotal", "total"] as const).filter(
+    (field) => totals[field] > MAX_STORED_CENTS
+  );
+  const overLines = totals.lineItems.filter((line) => line.lineTotal > MAX_STORED_CENTS).length;
+  if (overFields.length === 0 && overLines === 0) return null;
+
+  const max = `${(MAX_STORED_CENTS / 100).toLocaleString("en-US")}`;
+  const detail =
+    overFields.length > 0 && overLines > 0
+      ? "the document totals and a line total are too large"
+      : overFields.length > 0
+        ? "the document totals are too large"
+        : "a line total is too large";
+  return `Cannot save: ${detail}. The maximum storable amount is ${max}. Reduce quantities or prices.`;
+}
+
 /** Half-up rounding to an integer cent for nonnegative monetary values. */
 export function roundHalfUp(value: number): number {
   return Math.floor(value + 0.5);
@@ -113,23 +164,37 @@ interface TaxGroup {
 export function calculateQuote(input: QuoteDocumentInput): QuoteTotals {
   const docTaxRate = clamp(input.taxRate, 0, 100);
 
-  // 1. Line amounts (sections never contribute money).
-  const lineGross = input.items.map((item) =>
-    item.isSection ? 0 : roundHalfUp(Math.max(0, item.quantity) * Math.max(0, item.unitPrice))
-  );
+  // 1. Line amounts (sections never contribute money). quantity carries ≤3
+  //    decimals and unitPrice is an integer number of cents, so
+  //    quantity×1000 × unitPrice is an exact integer product and the half-up
+  //    cent rounding of quantity × unitPrice is exact (no float drift).
+  const lineGross = input.items.map((item) => {
+    if (item.isSection) return 0;
+    const quantityScaled = Math.round(Math.max(0, item.quantity) * 1000);
+    const unitPriceCents = Math.round(Math.max(0, item.unitPrice));
+    return halfUpDivide(BigInt(quantityScaled) * BigInt(unitPriceCents), 1000n);
+  });
   const lineTotals = input.items.map((item, index) => {
     if (item.isSection) return 0;
     const percent = clamp(item.discountPercent, 0, 100);
-    const raw = Math.max(0, item.quantity) * Math.max(0, item.unitPrice) * (1 - percent / 100);
+    // Single rounding: quantity × unitPrice × (1 − p%) computed as one exact
+    // scaled-integer quotient, then half-up onto the cent. Denominator:
+    // 1000 (quantity scale) × 100 × RATE_SCALE (percent scale).
+    const raw = halfUpDivide(
+      BigInt(Math.round(Math.max(0, item.quantity) * 1000)) *
+        BigInt(Math.round(Math.max(0, item.unitPrice))) *
+        (BigInt(100 * RATE_SCALE) - percentBp(percent)),
+      BigInt(1000 * 100 * RATE_SCALE)
+    );
     // Never exceed the gross amount regardless of float noise.
-    return Math.min(roundHalfUp(raw), lineGross[index]);
+    return Math.min(raw, lineGross[index]);
   });
   const subtotal = lineTotals.reduce((sum, value) => sum + value, 0);
 
   // 2. Document discount, clamped so totals never go negative.
   const rawDocDiscount =
     input.discountType === "PERCENT"
-      ? roundHalfUp((subtotal * clamp(input.discountValue, 0, 100)) / 100)
+      ? halfUpDivide(BigInt(subtotal) * percentBp(clamp(input.discountValue, 0, 100)), BigInt(100 * RATE_SCALE))
       : input.discountType === "FIXED"
         ? roundHalfUp(Math.max(0, input.discountValue))
         : 0;
@@ -155,10 +220,13 @@ export function calculateQuote(input: QuoteDocumentInput): QuoteTotals {
   const lineTax = new Array<number>(input.items.length).fill(0);
   const taxBreakdown: QuoteTaxRateGroup[] = [];
   for (const group of [...groups.values()].sort((a, b) => a.rate - b.rate)) {
+    const rateBp = percentBp(group.rate);
+    // Exact half-up: base × rateBp / (100 × RATE_SCALE); INCLUSIVE divides by
+    // (100 × RATE_SCALE + rateBp) — i.e. base × rate / (100 + rate).
     const groupTax =
       input.taxMode === "INCLUSIVE"
-        ? roundHalfUp((group.base * group.rate) / (100 + group.rate))
-        : roundHalfUp((group.base * group.rate) / 100);
+        ? halfUpDivide(BigInt(group.base) * rateBp, BigInt(100 * RATE_SCALE) + rateBp)
+        : halfUpDivide(BigInt(group.base) * rateBp, BigInt(100 * RATE_SCALE));
     const shares = allocateProportionally(groupTax, group.lineIndexes.map((i) => lineTotals[i] - docDiscountShares[i]));
     group.lineIndexes.forEach((lineIndex, k) => {
       lineTax[lineIndex] = shares[k];

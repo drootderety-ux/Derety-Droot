@@ -362,6 +362,12 @@ export const en = {
     share: "Share link",
     shareTitle: "Public link",
     shareHint: "Anyone with this link can view the document and approve or reject it.",
+    publishConfirmTitle: "Publish this document?",
+    publishConfirmBody:
+      "Publishing this estimate will make it available to your client. Further changes will require a new revision.",
+    publish: "Publish link",
+    markAsSent: "Mark as sent",
+    markedAsSent: "Marked as sent — the client can now approve or reject it.",
     copy: "Copy",
     copied: "Copied",
     savedState: "Saved",
@@ -374,6 +380,7 @@ export const en = {
     limitReachedTitle: "Free plan limit reached",
     limitReachedBody: "You have used all documents available on the Free plan this month. Upgrade to Pro to create unlimited documents.",
     savedToast: "Document saved",
+    pdfExport: "PDF",
   },
 
   dashboard: {
@@ -468,6 +475,7 @@ export const en = {
     REJECTED: "Rejected",
     REOPENED: "Reopened",
     PDF_DOWNLOADED: "PDF downloaded",
+    SHARED: "Public link enabled",
   },
 
   onboarding: {
